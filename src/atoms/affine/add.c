@@ -19,6 +19,7 @@
 #include "sparsediff_linalg/matrix.h"
 #include "sparsediff_linalg/matrix_sum.h"
 #include "sparsediff_linalg/tracked_alloc.h"
+#include "vectorize.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -89,6 +90,20 @@ static bool is_affine(const expr *node)
     return node->left->is_affine(node->left) && node->right->is_affine(node->right);
 }
 
+bool expr_is_add(const expr *node)
+{
+    return node->forward == forward;
+}
+
+/* stack of k adds: add of the stacked children */
+static expr *stack_add(expr **nodes, int k)
+{
+    expr *zl = vectorize_zip_children(nodes, k, false);
+    expr *zr = vectorize_zip_children(nodes, k, true);
+    vectorize_align(&zl, &zr);
+    return new_add(zl, zr);
+}
+
 expr *new_add(expr *left, expr *right)
 {
     assert(left->d1 == right->d1 && left->d2 == right->d2);
@@ -100,6 +115,7 @@ expr *new_add(expr *left, expr *right)
     node->right = right;
     expr_retain(left);
     expr_retain(right);
+    node->stack = stack_add;
 
     return node;
 }

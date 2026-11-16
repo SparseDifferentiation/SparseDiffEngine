@@ -18,6 +18,7 @@
 #include "atoms/affine.h"
 #include "sparsediff_linalg/tracked_alloc.h"
 #include "subexpr.h"
+#include "vectorize.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -143,6 +144,32 @@ static void free_type_data(expr *node)
     }
 }
 
+/* stack of k index nodes into the same child: one gather with the concatenated
+   indices, or the child itself when the gather is the identity. Index nodes into
+   different children are not stacked (zipping the children would replicate them). */
+static expr *stack_index(expr **nodes, int k)
+{
+    expr *child = nodes[0]->left;
+    for (int j = 1; j < k; j++)
+    {
+        if (nodes[j]->left != child) return NULL;
+    }
+    int n = ((index_expr *) nodes[0])->n_idxs;
+    int total = k * n;
+    int *indices = (int *) sp_malloc(total * sizeof(int));
+    for (int j = 0; j < k; j++)
+    {
+        memcpy(indices + j * n, ((index_expr *) nodes[j])->indices, n * sizeof(int));
+    }
+    bool identity = total == child->size;
+    for (int i = 0; i < total && identity; i++) identity = indices[i] == i;
+    expr *z = identity
+                  ? child
+                  : new_index(child, nodes[0]->d1, k * nodes[0]->d2, indices, total);
+    sp_free(indices);
+    return z;
+}
+
 expr *new_index(expr *child, int d1, int d2, const int *indices, int n_idxs)
 {
     assert(d1 * d2 == n_idxs);
@@ -163,6 +190,10 @@ expr *new_index(expr *child, int d1, int d2, const int *indices, int n_idxs)
     idx->n_idxs = n_idxs;
 
     /* detect duplicates for Hessian optimization */
-    idx->has_duplicates = check_for_duplicates(indices, n_idxs, child->size);
+    /* a single index cannot repeat; skipping the bitmap keeps n scalar index
+       nodes over an n-vector O(n) instead of O(n^2) at construction */
+    idx->has_duplicates =
+        n_idxs > 1 && check_for_duplicates(indices, n_idxs, child->size);
+    node->stack = stack_index;
     return node;
 }

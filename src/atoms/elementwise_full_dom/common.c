@@ -23,6 +23,7 @@
 #include "sparsediff_linalg/matrix_sum.h"
 #include "sparsediff_linalg/tracked_alloc.h"
 #include "subexpr.h"
+#include "vectorize.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -174,6 +175,16 @@ bool is_affine_elementwise(const expr *node)
     return false;
 }
 
+/* stack of k nodes of one elementwise atom: that atom over the stacked child */
+static expr *stack_elementwise(expr **nodes, int k)
+{
+    expr *node = new_elementwise(vectorize_zip_children(nodes, k, false));
+    node->forward = nodes[0]->forward;
+    node->local_jacobian = nodes[0]->local_jacobian;
+    node->local_wsum_hess = nodes[0]->local_wsum_hess;
+    return node;
+}
+
 void init_elementwise(expr *node, expr *child)
 {
     /* Initialize base fields */
@@ -185,6 +196,7 @@ void init_elementwise(expr *node, expr *child)
     /* Set left child */
     node->left = child;
     expr_retain(child);
+    node->stack = stack_elementwise;
 }
 
 expr *new_elementwise(expr *child)

@@ -18,6 +18,7 @@
 #include "atoms/affine.h"
 #include "sparsediff_linalg/tracked_alloc.h"
 #include "subexpr.h"
+#include "vectorize.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -122,6 +123,28 @@ static void free_type_data(expr *node)
     }
 }
 
+/* stack of k scalar mults by constants: one vector mult by the constant
+   vector that repeats each scalar over its block */
+static expr *stack_scalar_mult(expr **nodes, int k)
+{
+    for (int j = 0; j < k; j++)
+    {
+        expr *a = ((scalar_mult_expr *) nodes[j])->param_source;
+        if (!expr_is_fixed_parameter(a)) return NULL;
+    }
+    expr *z = vectorize_zip_children(nodes, k, false);
+    int size = nodes[0]->size;
+    double *coef = (double *) sp_malloc(z->size * sizeof(double));
+    for (int j = 0; j < k; j++)
+    {
+        double a = ((scalar_mult_expr *) nodes[j])->param_source->value[0];
+        for (int i = 0; i < size; i++) coef[j * size + i] = a;
+    }
+    expr *a = new_parameter(z->d1, z->d2, PARAM_FIXED, z->n_vars, coef);
+    sp_free(coef);
+    return new_vector_mult(a, z);
+}
+
 expr *new_scalar_mult(expr *param_node, expr *child)
 {
     scalar_mult_expr *mult_node =
@@ -140,6 +163,7 @@ expr *new_scalar_mult(expr *param_node, expr *child)
     /* special case for handling broadcasting of constants correctly */
     mult_node->base.needs_parameter_refresh = true;
     mult_node->base.set_needs_refresh_children = set_needs_refresh_param_source;
+    node->stack = stack_scalar_mult;
 
     return node;
 }

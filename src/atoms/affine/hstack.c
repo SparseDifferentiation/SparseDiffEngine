@@ -147,6 +147,11 @@ static void free_type_data(expr *node)
     hnode->args = NULL;
 }
 
+bool expr_is_hstack(const expr *node)
+{
+    return node->forward == forward;
+}
+
 expr *new_hstack(expr **args, int n_args, int n_vars)
 {
     /* compute second dimension */

@@ -19,6 +19,7 @@
 #include "sparsediff_linalg/dense.h"
 #include "sparsediff_linalg/tracked_alloc.h"
 #include "subexpr.h"
+#include "vectorize.h"
 #include <assert.h>
 #include <string.h>
 
@@ -163,6 +164,25 @@ static bool is_affine(const expr *node)
     return node->left->is_affine(node->left);
 }
 
+/* stack of k full sums over equal-shape children: the column sums of the
+   stacked children laid out as (child_size, k) */
+static expr *stack_sum(expr **nodes, int k)
+{
+    expr *c0 = nodes[0]->left;
+    for (int j = 0; j < k; j++)
+    {
+        expr *c = nodes[j]->left;
+        if (((sum_expr *) nodes[j])->axis != -1 || c->d1 != c0->d1 ||
+            c->d2 != c0->d2)
+        {
+            return NULL;
+        }
+    }
+    expr *z = vectorize_zip_children(nodes, k, false);
+    if (z->d1 != c0->size || z->d2 != k) z = new_reshape(z, c0->size, k);
+    return new_sum(z, 0);
+}
+
 expr *new_sum(expr *child, int axis)
 {
     int d2 = 0;
@@ -197,6 +217,7 @@ expr *new_sum(expr *child, int axis)
 
     /* Set type-specific fields */
     snode->axis = axis;
+    node->stack = stack_sum;
 
     return node;
 }
