@@ -21,8 +21,8 @@
 #include <math.h>
 #include <stdlib.h>
 
-/* out[i] = c * x[i]^e. The exponents that arise from x^2 and x^(-1) and their
-   derivatives avoid pow, which is slow. */
+/* out[i] = c * x[i]^e. The exponents that arise from x^2, x^(-1) and sqrt(x)
+   and their derivatives avoid pow, which is slow. */
 static void scaled_pow(double *out, const double *x, int n, double c, double e)
 {
     if (e == 0.0)
@@ -48,6 +48,18 @@ static void scaled_pow(double *out, const double *x, int n, double c, double e)
     else if (e == -3.0)
     {
         for (int i = 0; i < n; i++) out[i] = c / (x[i] * x[i] * x[i]);
+    }
+    else if (e == 0.5)
+    {
+        for (int i = 0; i < n; i++) out[i] = c * sqrt(x[i]);
+    }
+    else if (e == -0.5)
+    {
+        for (int i = 0; i < n; i++) out[i] = c / sqrt(x[i]);
+    }
+    else if (e == -1.5)
+    {
+        for (int i = 0; i < n; i++) out[i] = c / (x[i] * sqrt(x[i]));
     }
     else
     {
