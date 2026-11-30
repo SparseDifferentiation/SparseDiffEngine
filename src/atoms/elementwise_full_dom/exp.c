@@ -16,7 +16,7 @@
  * limitations under the License.
  */
 #include "atoms/elementwise_full_dom.h"
-#include <math.h>
+#include "vec_math.h"
 #include <string.h>
 
 static void forward(expr *node, const double *u)
@@ -25,10 +25,7 @@ static void forward(expr *node, const double *u)
     expr_forward(node->left, u);
 
     /* local forward pass */
-    for (int i = 0; i < node->size; i++)
-    {
-        node->value[i] = exp(node->left->value[i]);
-    }
+    vec_exp(node->value, node->left->value, node->size);
 }
 
 static void local_jacobian(expr *node, double *vals)
