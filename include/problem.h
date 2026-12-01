@@ -26,6 +26,7 @@
 
 typedef struct
 {
+    double time_vectorize; /* re-vectorization pass in new_problem */
     double time_init_derivatives;
     double time_eval_jacobian;
     double time_eval_gradient;
@@ -72,7 +73,9 @@ typedef struct problem
     bool verbose;
 } problem;
 
-/* Retains objective and constraints (shared ownership with caller) */
+/* Retains objective and constraints (shared ownership with caller). The roots
+   are first re-vectorized (vectorize.h); a root the pass replaced is not
+   referenced by the problem, and is freed here if nobody else owns it. */
 problem *new_problem(expr *objective, expr **constraints, int n_constraints,
                      bool verbose);
 void problem_init_jacobian(problem *prob);

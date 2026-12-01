@@ -62,6 +62,7 @@
 #include "problem/test_param_prob.h"
 #include "problem/test_param_source_refresh.h"
 #include "problem/test_problem.h"
+#include "vectorize/test_vectorize.h"
 #include "wsum_hess/affine/test_broadcast.h"
 #include "wsum_hess/affine/test_convolve.h"
 #include "wsum_hess/affine/test_diag_mat.h"
@@ -108,6 +109,7 @@
 #include "profiling/profile_log_reg.h"
 #include "profiling/profile_memory.h"
 #include "profiling/profile_trimmed_log_reg.h"
+#include "profiling/profile_vectorize.h"
 #endif /* PROFILE_ONLY */
 
 int main(void)
@@ -449,6 +451,27 @@ int main(void)
     mu_run_test(test_const_hstack_left_matmul, tests_run);
     mu_run_test(test_param_hstack_left_matmul, tests_run);
     mu_run_test(test_param_scalar_mult_convolve, tests_run);
+
+    printf("\n--- Vectorize Tests ---\n");
+    mu_run_test(test_vectorize_sum_cos_structure, tests_run);
+    mu_run_test(test_vectorize_sum_cos_numeric, tests_run);
+    mu_run_test(test_vectorize_least_squares, tests_run);
+    mu_run_test(test_vectorize_weighted_exp, tests_run);
+    mu_run_test(test_vectorize_dot_two_variables, tests_run);
+    mu_run_test(test_vectorize_separate_variables, tests_run);
+    mu_run_test(test_vectorize_shared_scalar, tests_run);
+    mu_run_test(test_vectorize_chain_under_exp, tests_run);
+    mu_run_test(test_vectorize_power_mismatch_fallback, tests_run);
+    mu_run_test(test_vectorize_nonstackable_fallback, tests_run);
+    mu_run_test(test_vectorize_updatable_params_preserved, tests_run);
+    mu_run_test(test_vectorize_no_change, tests_run);
+    mu_run_test(test_vectorize_hstack_args, tests_run);
+    mu_run_test(test_vectorize_nested_double_loop, tests_run);
+    mu_run_test(test_vectorize_inner_products, tests_run);
+    mu_run_test(test_vectorize_scalar_variables, tests_run);
+    mu_run_test(test_vectorize_doubling_dag, tests_run);
+    mu_run_test(test_vectorize_shared_chain_two_roots, tests_run);
+    mu_run_test(test_vectorize_problem_constraints, tests_run);
 #endif /* PROFILE_ONLY */
 
 #ifdef PROFILE_ONLY
@@ -459,6 +482,7 @@ int main(void)
     mu_run_test(profile_trimmed_log_reg, tests_run);
     mu_run_test(profile_hessian_exp_AX, tests_run);
     mu_run_test(profile_memory, tests_run);
+    mu_run_test(profile_vectorize, tests_run);
 #endif /* PROFILE_ONLY */
 
     printf("\n=== All %d tests passed ===\n", tests_run);

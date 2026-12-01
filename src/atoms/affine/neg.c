@@ -17,6 +17,7 @@
  */
 #include "atoms/affine.h"
 #include "sparsediff_linalg/tracked_alloc.h"
+#include "vectorize.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -86,6 +87,11 @@ static bool is_affine(const expr *node)
     return node->left->is_affine(node->left);
 }
 
+static expr *stack_neg(expr **nodes, int k)
+{
+    return new_neg(vectorize_zip_children(nodes, k, false));
+}
+
 expr *new_neg(expr *child)
 {
     expr *node = (expr *) sp_calloc(1, sizeof(expr));
@@ -94,6 +100,7 @@ expr *new_neg(expr *child)
               eval_wsum_hess_impl, NULL);
     node->left = child;
     expr_retain(child);
+    node->stack = stack_neg;
 
     return node;
 }

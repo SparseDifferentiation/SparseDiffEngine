@@ -18,6 +18,7 @@
 #include "atoms/elementwise_full_dom.h"
 #include "sparsediff_linalg/tracked_alloc.h"
 #include "subexpr.h"
+#include "vectorize.h"
 #include <math.h>
 #include <stdlib.h>
 
@@ -99,6 +100,17 @@ static void local_wsum_hess(expr *node, double *out, const double *w)
     }
 }
 
+/* stack of k powers with one exponent: that power over the stacked child */
+static expr *stack_power(expr **nodes, int k)
+{
+    double p = ((power_expr *) nodes[0])->p;
+    for (int j = 1; j < k; j++)
+    {
+        if (((power_expr *) nodes[j])->p != p) return NULL;
+    }
+    return new_power(vectorize_zip_children(nodes, k, false), p);
+}
+
 expr *new_power(expr *child, double p)
 {
     /* Allocate the type-specific struct */
@@ -111,6 +123,7 @@ expr *new_power(expr *child, double p)
 
     /* Set type-specific field */
     pnode->p = p;
+    node->stack = stack_power;
 
     return node;
 }

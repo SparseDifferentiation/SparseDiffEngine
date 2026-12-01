@@ -16,15 +16,109 @@
  * limitations under the License.
  */
 #include "problem.h"
+#include "atoms/affine.h"
 #include "sparsediff_linalg/matrix.h"
 #include "sparsediff_linalg/matrix_sum.h"
 #include "sparsediff_linalg/matrix_vstack.h"
 #include "sparsediff_linalg/tracked_alloc.h"
 #include "subexpr.h"
+#include "vectorize.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* Install the roots after the re-vectorization pass (vectorize.h). The
+   objective and the constraints go through one pass so subtrees they share stay
+   shared. Constraints of equal d1 are passed as a single hstack, so a loop of
+   isomorphic scalar constraints collapses into one vector constraint; the
+   resulting hstack's args (or the single collapsed node) become the problem's
+   constraints, in the same row order.
+
+   Ownership: the problem retains the roots it keeps, as before. A root the pass
+   replaced is no longer referenced by the problem; when it is floating
+   (refcount 0, nobody else owns it) it is freed here, so a floating root handed
+   to new_problem is always owned by the problem, replaced or not. */
+static void release_if_floating(expr *node)
+{
+    if (node->refcount == 0) free_expr(node);
+}
+
+static void set_roots(problem *prob, expr *objective, expr **constraints,
+                      int n_constraints)
+{
+    bool stack = n_constraints > 1;
+    for (int i = 1; i < n_constraints; i++)
+    {
+        if (constraints[i]->d1 != constraints[0]->d1) stack = false;
+    }
+    int n_roots = 1 + (stack ? 1 : n_constraints);
+    expr **roots = (expr **) sp_malloc(n_roots * sizeof(expr *));
+    expr **out = (expr **) sp_malloc(n_roots * sizeof(expr *));
+    expr *h = NULL;
+    roots[0] = objective;
+    if (stack)
+    {
+        h = new_hstack(constraints, n_constraints, objective->n_vars);
+        roots[1] = h;
+    }
+    else
+    {
+        for (int i = 0; i < n_constraints; i++) roots[1 + i] = constraints[i];
+    }
+    vectorize_exprs(roots, n_roots, out);
+
+    prob->objective = out[0];
+    expr_retain(out[0]);
+    if (out[0] != objective) release_if_floating(objective);
+
+    if (stack)
+    {
+        expr *v = out[1];
+        if (expr_is_hstack(v))
+        {
+            hstack_expr *hs = (hstack_expr *) v;
+            prob->n_constraints = hs->n_args;
+            prob->constraints = (expr **) sp_malloc(hs->n_args * sizeof(expr *));
+            for (int i = 0; i < hs->n_args; i++)
+            {
+                prob->constraints[i] = hs->args[i];
+                expr_retain(hs->args[i]);
+            }
+            /* a fresh hstack built by the pass is no longer needed */
+            if (v != h && v->refcount == 0) free_expr(v);
+        }
+        else
+        {
+            prob->n_constraints = 1;
+            prob->constraints = (expr **) sp_malloc(sizeof(expr *));
+            prob->constraints[0] = v;
+            expr_retain(v);
+        }
+        /* h is floating: freeing it drops its hold on the original constraints,
+           which frees the floating ones the pass replaced */
+        free_expr(h);
+    }
+    else if (n_constraints > 0)
+    {
+        prob->n_constraints = n_constraints;
+        prob->constraints = (expr **) sp_malloc(n_constraints * sizeof(expr *));
+        for (int i = 0; i < n_constraints; i++)
+        {
+            prob->constraints[i] = out[1 + i];
+            expr_retain(out[1 + i]);
+            if (out[1 + i] != constraints[i]) release_if_floating(constraints[i]);
+        }
+    }
+    sp_free(roots);
+    sp_free(out);
+
+    prob->total_constraint_size = 0;
+    for (int i = 0; i < prob->n_constraints; i++)
+    {
+        prob->total_constraint_size += prob->constraints[i]->size;
+    }
+}
 
 problem *new_problem(expr *objective, expr **constraints, int n_constraints,
                      bool verbose)
@@ -38,24 +132,14 @@ problem *new_problem(expr *objective, expr **constraints, int n_constraints,
     problem *prob = (problem *) sp_calloc(1, sizeof(problem));
     if (!prob) return NULL;
 
-    /* objective */
-    prob->objective = objective;
-    expr_retain(objective);
     prob->n_vars = objective->n_vars;
 
-    /* constraints array */
-    prob->total_constraint_size = 0;
-    prob->n_constraints = n_constraints;
-    if (n_constraints > 0)
-    {
-        prob->constraints = (expr **) sp_malloc(n_constraints * sizeof(expr *));
-        for (int i = 0; i < n_constraints; i++)
-        {
-            prob->constraints[i] = constraints[i];
-            prob->total_constraint_size += constraints[i]->size;
-            expr_retain(constraints[i]);
-        }
-    }
+    /* objective and constraints, re-vectorized */
+    Timer timer;
+    clock_gettime(CLOCK_MONOTONIC, &timer.start);
+    set_roots(prob, objective, constraints, n_constraints);
+    clock_gettime(CLOCK_MONOTONIC, &timer.end);
+    prob->stats.time_vectorize = GET_ELAPSED_SECONDS(timer);
 
     /* allocation */
     prob->constraint_values =
@@ -230,6 +314,7 @@ static inline void print_end_message(const Diff_engine_stats *stats)
 #endif
 
     printf("\nTiming (seconds):\n");
+    printf("  Vectorization pass:                  %8.3f\n", stats->time_vectorize);
     printf("  Derivative structure (sparsity):     %8.3f\n",
            stats->time_init_derivatives);
     printf("  Jacobian evaluation:                 %8.3f\n",
@@ -243,9 +328,10 @@ static inline void print_end_message(const Diff_engine_stats *stats)
     printf("  Constraints evaluation:              %8.3f\n",
            stats->time_forward_constraints);
 
-    double total_time = stats->time_init_derivatives + stats->time_eval_jacobian +
-                        stats->time_eval_gradient + stats->time_eval_hessian +
-                        stats->time_forward_obj + stats->time_forward_constraints;
+    double total_time = stats->time_vectorize + stats->time_init_derivatives +
+                        stats->time_eval_jacobian + stats->time_eval_gradient +
+                        stats->time_eval_hessian + stats->time_forward_obj +
+                        stats->time_forward_constraints;
 
     printf("  ----------------------------------------------\n");
     printf("  Total differentiation time:          %8.3f\n", total_time);

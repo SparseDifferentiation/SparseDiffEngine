@@ -22,6 +22,7 @@
 #include "sparsediff_linalg/matrix_sum.h"
 #include "sparsediff_linalg/tracked_alloc.h"
 #include "subexpr.h"
+#include "vectorize.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -232,6 +233,21 @@ static bool is_affine(const expr *node)
     return false;
 }
 
+/* stack of k elementwise mults: elementwise mult of the stacked children */
+static expr *stack_elementwise_mult(expr **nodes, int k)
+{
+    expr *r0 = nodes[0]->right;
+    for (int j = 1; j < k; j++)
+    {
+        expr *r = nodes[j]->right;
+        if (r->d1 != r0->d1 || r->d2 != r0->d2) return NULL;
+    }
+    expr *zl = vectorize_zip_children(nodes, k, false);
+    expr *zr = vectorize_zip_children(nodes, k, true);
+    vectorize_align(&zl, &zr);
+    return new_elementwise_mult(zl, zr);
+}
+
 expr *new_elementwise_mult(expr *left, expr *right)
 {
     elementwise_mult_expr *mul_node =
@@ -245,6 +261,7 @@ expr *new_elementwise_mult(expr *left, expr *right)
     node->right = right;
     expr_retain(left);
     expr_retain(right);
+    node->stack = stack_elementwise_mult;
 
     return node;
 }

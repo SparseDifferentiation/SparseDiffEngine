@@ -19,6 +19,7 @@
 #include "sparsediff_linalg/matmul.h"
 #include "sparsediff_linalg/tracked_alloc.h"
 #include "subexpr.h"
+#include "vectorize.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -129,6 +130,28 @@ static bool is_affine(const expr *node)
     return node->left->is_affine(node->left);
 }
 
+/* stack of k vector mults by constants: one vector mult by the concatenated
+   constant vector */
+static expr *stack_vector_mult(expr **nodes, int k)
+{
+    for (int j = 0; j < k; j++)
+    {
+        expr *a = ((vector_mult_expr *) nodes[j])->param_source;
+        if (!expr_is_fixed_parameter(a)) return NULL;
+    }
+    expr *z = vectorize_zip_children(nodes, k, false);
+    int size = nodes[0]->size;
+    double *coef = (double *) sp_malloc(z->size * sizeof(double));
+    for (int j = 0; j < k; j++)
+    {
+        const double *a = ((vector_mult_expr *) nodes[j])->param_source->value;
+        memcpy(coef + j * size, a, size * sizeof(double));
+    }
+    expr *a = new_parameter(z->d1, z->d2, PARAM_FIXED, z->n_vars, coef);
+    sp_free(coef);
+    return new_vector_mult(a, z);
+}
+
 expr *new_vector_mult(expr *param_node, expr *child)
 {
     vector_mult_expr *vnode =
@@ -147,6 +170,7 @@ expr *new_vector_mult(expr *param_node, expr *child)
     /* special case for handling broadcasting of constants correctly */
     vnode->base.needs_parameter_refresh = true;
     vnode->base.set_needs_refresh_children = set_needs_refresh_param_source;
+    node->stack = stack_vector_mult;
 
     return node;
 }

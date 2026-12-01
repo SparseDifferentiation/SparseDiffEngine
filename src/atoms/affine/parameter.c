@@ -19,6 +19,7 @@
 #include "sparsediff_linalg/matrix.h"
 #include "sparsediff_linalg/tracked_alloc.h"
 #include "subexpr.h"
+#include "vectorize.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -65,6 +66,32 @@ static bool is_affine(const expr *node)
     return true;
 }
 
+bool expr_is_fixed_parameter(const expr *node)
+{
+    return node->forward_impl == forward &&
+           ((const parameter_expr *) node)->param_id == PARAM_FIXED;
+}
+
+/* stack of k constants: one constant holding the concatenated values. Updatable
+   parameters are never merged (the host holds pointers to their nodes). */
+static expr *stack_parameter(expr **nodes, int k)
+{
+    for (int j = 0; j < k; j++)
+    {
+        if (!expr_is_fixed_parameter(nodes[j])) return NULL;
+    }
+    int size = nodes[0]->size;
+    double *values = (double *) sp_malloc(k * size * sizeof(double));
+    for (int j = 0; j < k; j++)
+    {
+        memcpy(values + j * size, nodes[j]->value, size * sizeof(double));
+    }
+    expr *z = new_parameter(nodes[0]->d1, k * nodes[0]->d2, PARAM_FIXED,
+                            nodes[0]->n_vars, values);
+    sp_free(values);
+    return z;
+}
+
 expr *new_parameter(int d1, int d2, int param_id, int n_vars, const double *values)
 {
     parameter_expr *pnode = (parameter_expr *) sp_calloc(1, sizeof(parameter_expr));
@@ -75,6 +102,7 @@ expr *new_parameter(int d1, int d2, int param_id, int n_vars, const double *valu
     // TODO we should assert that the values array has the correct size.
     pnode->param_id = param_id;
     node->set_needs_refresh_children = set_needs_refresh_children;
+    node->stack = stack_parameter;
 
     if (values == NULL)
     {

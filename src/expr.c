@@ -85,42 +85,46 @@ void init_expr(expr *node, int d1, int d2, int n_vars, forward_fn forward,
 
 void free_expr(expr *node)
 {
-    if (node == NULL) return;
-
-    node->refcount--;
-    if (node->refcount > 0) return; /* Still referenced elsewhere */
-
-    /* recursively free children */
-    free_expr(node->left);
-    free_expr(node->right);
-    node->left = NULL;
-    node->right = NULL;
-
-    /* free type-specific data */
-    if (node->free_type_data)
+    /* Iterative along the left spine: a scalar-unrolled sum of n terms is a
+       left-deep chain of n add nodes, and recursing down it would overflow the
+       stack for large n. Only the right child is freed recursively. */
+    while (node != NULL)
     {
-        node->free_type_data(node);
+        node->refcount--;
+        if (node->refcount > 0) return; /* Still referenced elsewhere */
+
+        expr *left = node->left;
+        free_expr(node->right);
+        node->left = NULL;
+        node->right = NULL;
+
+        /* free type-specific data */
+        if (node->free_type_data)
+        {
+            node->free_type_data(node);
+        }
+
+        /* free value array and derivative matrices */
+        sp_free(node->value);
+        free_matrix(node->jacobian);
+        free_matrix(node->wsum_hess);
+
+        /* free workspace */
+        if (node->work)
+        {
+            sp_free(node->work->dwork);
+            sp_free(node->work->iwork);
+            sp_free(node->work->local_jac_diag);
+            sp_free(node->work->hess_w);
+            free_matrix(node->work->hess_term1);
+            free_matrix(node->work->hess_term2);
+            sp_free(node->work);
+        }
+
+        /* free the node itself, then continue with its left child */
+        sp_free(node);
+        node = left;
     }
-
-    /* free value array and derivative matrices */
-    sp_free(node->value);
-    free_matrix(node->jacobian);
-    free_matrix(node->wsum_hess);
-
-    /* free workspace */
-    if (node->work)
-    {
-        sp_free(node->work->dwork);
-        sp_free(node->work->iwork);
-        sp_free(node->work->local_jac_diag);
-        sp_free(node->work->hess_w);
-        free_matrix(node->work->hess_term1);
-        free_matrix(node->work->hess_term2);
-        sp_free(node->work);
-    }
-
-    /* free the node itself */
-    sp_free(node);
 }
 
 void jacobian_init(expr *node)

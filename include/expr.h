@@ -41,6 +41,11 @@ typedef void (*local_wsum_hess_fn)(struct expr *node, double *out, const double 
 typedef bool (*is_affine_fn)(const struct expr *node);
 typedef void (*free_type_data_fn)(struct expr *node);
 typedef bool (*set_needs_refresh_children_fn)(struct expr *node);
+/* Vectorizer hook (see vectorize.h): given k op-identical nodes of equal shape,
+   return a node whose flat column-major value is the concatenation of the k
+   values, or NULL if the nodes' attributes disagree (the caller then falls back
+   to an hstack). A NULL slot means the atom cannot be stacked. */
+typedef struct expr *(*stack_fn)(struct expr **nodes, int k);
 
 /* AFFINITY_UNKNOWN must be 0 (the workspace is calloc'ed) */
 typedef enum
@@ -116,6 +121,13 @@ typedef struct expr
        has_params; a hook that returns false lets the subtree be memoized
        parameter-free and pruned from the second update on. */
     set_needs_refresh_children_fn set_needs_refresh_children;
+    stack_fn stack; /* vectorizer hook; NULL for non-stackable atoms */
+    /* Vectorizer per-node state (vectorize.c), valid only while vt_epoch equals
+       the running pass's epoch; stale otherwise (fresh nodes have epoch 0). */
+    struct expr *vt_repl; /* replacement of this node, NULL until rewritten */
+    uint64_t vt_hash;     /* skeleton hash, 0 until computed */
+    int vt_parents;       /* references from left/right/args of visited nodes */
+    uint32_t vt_epoch;
     Expr_Work *work; /* derivative workspace */
     /* Does this subtree contain an updatable parameter? Starts true so
        nothing is pruned before the first walk; expr_set_needs_refresh
