@@ -260,10 +260,19 @@ static expr *sum_of_blocks(expr *z, int k, int d1, int d2)
     return new_reshape(new_sum(cols, 1), d1, d2);
 }
 
+int vectorize_min_group = VECTORIZE_MIN_GROUP_DEFAULT;
+
+/* a group of one is never stacked, whatever the setting */
+static int min_group(void)
+{
+    return vectorize_min_group < 2 ? 2 : vectorize_min_group;
+}
+
 /* A chain of binary adds: flatten (iteratively, chains can be 1e5 deep; only
    through inner adds with a single parent, shared ones are operands), rewrite
-   the operands, bucket them by skeleton, replace each bucket of two or more by
-   sum(zip(bucket)). Returns the chain's root when nothing merges. */
+   the operands, bucket them by skeleton, replace each bucket of at least
+   vectorize_min_group operands by sum(zip(bucket)). Returns the chain's root when
+   nothing merges. */
 static expr *rewrite_add_chain(Vectorizer *v, expr *root)
 {
     int cap = 16, n_ops = 0, n_work = 0, cap_work = 16;
@@ -306,10 +315,14 @@ static expr *rewrite_add_chain(Vectorizer *v, expr *root)
     }
     qsort(keys, n_ops, sizeof(Sort_key), cmp_sort_key);
 
+    /* merge only groups of at least vectorize_min_group isomorphic operands */
     bool any_merge = false;
-    for (int i = 1; i < n_ops && !any_merge; i++)
+    for (int a = 0; a < n_ops && !any_merge;)
     {
-        any_merge = keys[i].hash == keys[i - 1].hash;
+        int b = a + 1;
+        while (b < n_ops && keys[b].hash == keys[a].hash) b++;
+        any_merge = b - a >= min_group();
+        a = b;
     }
 
     expr *repl;
@@ -334,18 +347,22 @@ static expr *rewrite_add_chain(Vectorizer *v, expr *root)
             int b = a + 1;
             while (b < n_ops && keys[b].hash == keys[a].hash) b++;
             int k = b - a;
-            expr *term;
-            if (k == 1)
+            if (k < min_group())
             {
-                term = ops[keys[a].idx];
+                /* too few to be worth stacking: keep them as separate terms */
+                for (int j = 0; j < k; j++)
+                {
+                    expr *term = ops[keys[a + j].idx];
+                    repl = repl ? new_add(repl, term) : term;
+                }
             }
             else
             {
                 for (int j = 0; j < k; j++) bucket[j] = ops[keys[a + j].idx];
                 expr *z = vectorize_zip(bucket, k);
-                term = sum_of_blocks(z, k, root->d1, root->d2);
+                expr *term = sum_of_blocks(z, k, root->d1, root->d2);
+                repl = repl ? new_add(repl, term) : term;
             }
-            repl = repl ? new_add(repl, term) : term;
             a = b;
         }
         sp_free(bucket);
@@ -376,7 +393,7 @@ static expr *rewrite_hstack(Vectorizer *v, expr *node)
         int b = a + 1;
         while (b < n && hashes[b] == hashes[a]) b++;
         int k = b - a;
-        expr *z = k > 1 ? vectorize_zip(hs->args + a, k) : NULL;
+        expr *z = k >= min_group() ? vectorize_zip(hs->args + a, k) : NULL;
         if (z == NULL || (expr_is_hstack(z) && z->refcount == 0))
         {
             /* nothing stacked: a fresh fallback hstack is discarded */

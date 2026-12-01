@@ -453,6 +453,8 @@ int main(void)
     mu_run_test(test_param_scalar_mult_convolve, tests_run);
 
     printf("\n--- Vectorize Tests ---\n");
+    /* the cases below use a handful of terms: stack any group of two */
+    vectorize_min_group = 2;
     mu_run_test(test_vectorize_sum_cos_structure, tests_run);
     mu_run_test(test_vectorize_sum_cos_numeric, tests_run);
     mu_run_test(test_vectorize_least_squares, tests_run);
@@ -472,6 +474,8 @@ int main(void)
     mu_run_test(test_vectorize_doubling_dag, tests_run);
     mu_run_test(test_vectorize_shared_chain_two_roots, tests_run);
     mu_run_test(test_vectorize_problem_constraints, tests_run);
+    vectorize_min_group = VECTORIZE_MIN_GROUP_DEFAULT;
+    mu_run_test(test_vectorize_min_group, tests_run);
 #endif /* PROFILE_ONLY */
 
 #ifdef PROFILE_ONLY

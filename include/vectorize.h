@@ -46,6 +46,16 @@
  */
 expr *vectorize_expr(expr *root);
 
+/* Smallest group of isomorphic operands (of an add chain) or args (of an
+   hstack) that is stacked. Stacking saves per-node overhead and the growing
+   partial sums of a long chain, both of which scale with the group size, at a
+   roughly fixed cost (a stack copy, pass-through nodes, and sometimes a slower
+   kernel than the atom has for its unstacked children). A few like terms, as in
+   hand-vectorized code such as sx**2 + sy**2, are therefore left alone; loops
+   produce groups far above the threshold. */
+#define VECTORIZE_MIN_GROUP_DEFAULT 8
+extern int vectorize_min_group;
+
 /* Same, for several roots sharing one memo: shared subtrees are rewritten
    once and stay shared. out[i] is the replacement of roots[i] (floating when
    fresh, roots[i] itself when unchanged). */

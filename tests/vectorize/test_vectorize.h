@@ -542,4 +542,47 @@ const char *test_vectorize_problem_constraints(void)
     return 0;
 }
 
+/* groups below vectorize_min_group are left alone; at the threshold they stack */
+const char *test_vectorize_min_group(void)
+{
+    int k = VECTORIZE_MIN_GROUP_DEFAULT, ok;
+    int n = k; /* one variable entry per term of the long chain */
+    mu_assert("default threshold in effect",
+              vectorize_min_group == VECTORIZE_MIN_GROUP_DEFAULT);
+
+    /* k - 1 like terms: untouched */
+    expr *x = new_variable(n, 1, 0, n);
+    expr **terms = (expr **) malloc(k * sizeof(expr *));
+    for (int i = 0; i < k - 1; i++) terms[i] = new_cos(vt_idx(x, i));
+    expr *root = vt_chain(terms, k - 1);
+    expr *v = vectorize_expr(root);
+    mu_assert("k - 1 terms are not stacked", v == root);
+    free_expr(root);
+
+    /* k like terms: stacked, same values and derivatives */
+    double *u = (double *) malloc(n * sizeof(double));
+    vt_fill_u(u, n);
+    x = new_variable(n, 1, 0, n);
+    for (int i = 0; i < k; i++) terms[i] = new_cos(vt_idx(x, i));
+    root = vt_chain(terms, k);
+    v = vt_check(root, u, &ok); /* frees root when it is replaced */
+    mu_assert("k terms are stacked", v != root);
+    mu_assert("k terms numeric", ok);
+    free_expr(v);
+    free(u);
+    free(terms);
+
+    /* hand-vectorized y**2 + z**2: the tree is left exactly as written */
+    expr *y = new_variable(5, 1, 0, 10), *z = new_variable(5, 1, 5, 10);
+    expr *py = new_power(y, 2.0), *pz = new_power(z, 2.0);
+    root = new_add(py, pz);
+    v = vectorize_expr(root);
+    mu_assert("pair of vector terms: root kept", v == root);
+    mu_assert("pair of vector terms: operands kept",
+              root->left == py && root->right == pz && py->left == y &&
+                  pz->left == z);
+    free_expr(root);
+    return 0;
+}
+
 #endif /* TEST_VECTORIZE_H */
