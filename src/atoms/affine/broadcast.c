@@ -163,6 +163,11 @@ static bool is_affine(const expr *node)
     return node->left->is_affine(node->left);
 }
 
+bool expr_is_broadcast(const expr *node)
+{
+    return node->forward_impl == forward;
+}
+
 expr *new_broadcast(expr *child, int d1, int d2)
 {
     // ---------------------------------------------------------------------------

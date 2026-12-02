@@ -143,6 +143,11 @@ static void free_type_data(expr *node)
     }
 }
 
+bool expr_is_index(const expr *node)
+{
+    return node->forward_impl == forward;
+}
+
 expr *new_index(expr *child, int d1, int d2, const int *indices, int n_idxs)
 {
     assert(d1 * d2 == n_idxs);
