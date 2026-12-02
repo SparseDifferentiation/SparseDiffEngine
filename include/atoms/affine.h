@@ -60,12 +60,8 @@ expr *new_left_matmul_dense(expr *param_node, expr *u, int m, int n,
    null. */
 expr *new_right_matmul(expr *param_node, expr *u, const CSR_matrix *A);
 
-/* Right matrix multiplication: f(x) @ A where A is a constant dense matrix
-   (in row-major, m x n, with values given by 'data') or a parameter
-   representing a dense m x n matrix in row-major.
-
-   The 'data' pointer only represents the values of the dense matrix if
-   param_node is null. If param_node is not null, data must be null. */
+/* Right matrix multiplication: f(x) @ A, with A given as in
+   new_left_matmul_dense. */
 expr *new_right_matmul_dense(expr *param_node, expr *u, int m, int n,
                              const double *data);
 
