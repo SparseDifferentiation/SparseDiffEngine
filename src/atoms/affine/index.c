@@ -163,6 +163,9 @@ expr *new_index(expr *child, int d1, int d2, const int *indices, int n_idxs)
     idx->n_idxs = n_idxs;
 
     /* detect duplicates for Hessian optimization */
-    idx->has_duplicates = check_for_duplicates(indices, n_idxs, child->size);
+    /* one index cannot repeat: skipping the check, which is linear in the
+       child's size, keeps n single-entry index nodes over an n-vector linear */
+    idx->has_duplicates =
+        n_idxs > 1 && check_for_duplicates(indices, n_idxs, child->size);
     return node;
 }

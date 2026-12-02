@@ -8,6 +8,7 @@
 #include "atoms/elementwise_restricted_dom.h"
 #include "expr.h"
 #include "minunit.h"
+#include "subexpr.h"
 #include "test_helpers.h"
 
 const char *test_wsum_hess_index_log(void)
@@ -73,6 +74,41 @@ const char *test_wsum_hess_index_repeated(void)
     mu_assert("sparsity fail",
               cmp_sparsity(idx->wsum_hess, expected_p, expected_i, 3, 3));
 
+    free_expr(idx);
+    return 0;
+}
+
+const char *test_wsum_hess_index_single(void)
+{
+    /* log(x)[2] with w = [2]: one index is never a duplicate, and the
+     * Hessian is diag([0, 0, -2/16]) */
+    double u[3] = {1.0, 2.0, 4.0};
+    int single[1] = {2};
+    int repeated[2] = {2, 2};
+    double w[1] = {2.0};
+
+    expr *var = new_variable(3, 1, 0, 3);
+    expr *log_node = new_log(var);
+    expr *idx = new_index(log_node, 1, 1, single, 1);
+    expr *rep = new_index(log_node, 1, 2, repeated, 2);
+    mu_assert("single index has no duplicates",
+              !((index_expr *) idx)->has_duplicates);
+    mu_assert("repeated index has duplicates", ((index_expr *) rep)->has_duplicates);
+
+    idx->forward(idx, u);
+    jacobian_init(idx);
+    wsum_hess_init(idx);
+    eval_wsum_hess(idx, w);
+
+    double expected_x[3] = {0.0, 0.0, -0.125};
+    int expected_p[4] = {0, 1, 2, 3};
+    int expected_i[3] = {0, 1, 2};
+
+    mu_assert("vals fail", cmp_values(idx->wsum_hess, expected_x, 3));
+    mu_assert("sparsity fail",
+              cmp_sparsity(idx->wsum_hess, expected_p, expected_i, 3, 3));
+
+    free_expr(rep);
     free_expr(idx);
     return 0;
 }
