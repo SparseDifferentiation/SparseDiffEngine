@@ -23,6 +23,7 @@
 #include "forward_pass/elementwise_full_dom/test_exp.h"
 #include "forward_pass/elementwise_full_dom/test_normal_cdf.h"
 #include "forward_pass/elementwise_restricted_dom/test_log.h"
+#include "forward_pass/other/test_free_long_chain.h"
 #include "forward_pass/other/test_prod_axis_one.h"
 #include "forward_pass/other/test_prod_axis_zero.h"
 #include "jacobian_tests/affine/test_broadcast.h"
@@ -140,6 +141,7 @@ int main(void)
     mu_run_test(test_broadcast_matrix, tests_run);
     mu_run_test(test_forward_prod_axis_zero, tests_run);
     mu_run_test(test_forward_prod_axis_one, tests_run);
+    mu_run_test(test_free_long_add_chain, tests_run);
     mu_run_test(test_matmul, tests_run);
     mu_run_test(test_left_matmul_dense, tests_run);
     mu_run_test(test_convolve_forward, tests_run);
