@@ -25,7 +25,7 @@ const char *test_constant_broadcast_vector_mult(void)
     expr *c_bcast = new_broadcast(c, 2, 3);
     expr *constraint = new_vector_mult(c_bcast, x);
     expr *constraints[1] = {constraint};
-    problem *prob = new_problem(objective, constraints, 1, false);
+    problem *prob = new_problem(objective, constraints, 1, false, true);
     problem_init_derivatives(prob);
 
     /* point for evaluating */
@@ -57,7 +57,7 @@ const char *test_constant_promote_vector_mult(void)
     expr *c_bcast = new_promote(c, 2, 3);
     expr *constraint = new_vector_mult(c_bcast, x);
     expr *constraints[1] = {constraint};
-    problem *prob = new_problem(objective, constraints, 1, false);
+    problem *prob = new_problem(objective, constraints, 1, false, true);
 
     problem_init_derivatives(prob);
 
@@ -90,7 +90,7 @@ const char *test_param_broadcast_vector_mult(void)
     expr *c_bcast = new_broadcast(c, 2, 3);
     expr *constraint = new_vector_mult(c_bcast, x);
     expr *constraints[1] = {constraint};
-    problem *prob = new_problem(objective, constraints, 1, false);
+    problem *prob = new_problem(objective, constraints, 1, false, true);
 
     expr *param_nodes[1] = {c};
     problem_register_params(prob, param_nodes, 1);
@@ -139,7 +139,7 @@ const char *test_param_promote_vector_mult(void)
     expr *c_bcast = new_promote(c, 2, 3);
     expr *constraint = new_vector_mult(c_bcast, x);
     expr *constraints[1] = {constraint};
-    problem *prob = new_problem(objective, constraints, 1, false);
+    problem *prob = new_problem(objective, constraints, 1, false, true);
 
     expr *param_nodes[1] = {c};
     problem_register_params(prob, param_nodes, 1);
@@ -188,7 +188,7 @@ const char *test_const_sum_scalar_mult(void)
     expr *c_sum = new_sum(c, -1);
     expr *constraint = new_scalar_mult(c_sum, x);
     expr *constraints[1] = {constraint};
-    problem *prob = new_problem(objective, constraints, 1, false);
+    problem *prob = new_problem(objective, constraints, 1, false, true);
 
     problem_init_derivatives(prob);
 
@@ -219,7 +219,7 @@ const char *test_param_sum_scalar_mult(void)
     expr *c_sum = new_sum(c, -1);
     expr *constraint = new_scalar_mult(c_sum, x);
     expr *constraints[1] = {constraint};
-    problem *prob = new_problem(objective, constraints, 1, false);
+    problem *prob = new_problem(objective, constraints, 1, false, true);
 
     expr *param_nodes[1] = {c};
     problem_register_params(prob, param_nodes, 1);
@@ -268,7 +268,7 @@ const char *test_const_hstack_left_matmul(void)
     expr *param_nodes[2] = {p1, p2};
     expr *p_hstack = new_hstack(param_nodes, 2, 2 * n);
     expr *objective = new_left_matmul_dense(p_hstack, x, 1, 2 * n, NULL);
-    problem *prob = new_problem(objective, NULL, 0, false);
+    problem *prob = new_problem(objective, NULL, 0, false, true);
 
     problem_init_derivatives(prob);
 
@@ -301,7 +301,7 @@ const char *test_param_hstack_left_matmul(void)
     expr *param_nodes[2] = {p1, p2};
     expr *p_hstack = new_hstack(param_nodes, 2, 2 * n);
     expr *objective = new_left_matmul_dense(p_hstack, x, 1, 2 * n, NULL);
-    problem *prob = new_problem(objective, NULL, 0, false);
+    problem *prob = new_problem(objective, NULL, 0, false, true);
 
     problem_register_params(prob, param_nodes, 2);
     problem_init_derivatives(prob);
@@ -354,7 +354,7 @@ const char *test_param_scalar_mult_convolve(void)
 
     expr *constraint = new_convolve(scaled_kernel, x);
     expr *constraints[1] = {constraint};
-    problem *prob = new_problem(objective, constraints, 1, false);
+    problem *prob = new_problem(objective, constraints, 1, false, true);
 
     expr *param_nodes[1] = {s};
     problem_register_params(prob, param_nodes, 1);

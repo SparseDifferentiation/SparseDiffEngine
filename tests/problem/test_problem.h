@@ -31,7 +31,7 @@ const char *test_problem_new_free(void)
     expr *constraints[1] = {x_constraint};
 
     /* Create problem */
-    problem *prob = new_problem(objective, constraints, 1, true);
+    problem *prob = new_problem(objective, constraints, 1, true, true);
 
     mu_assert("new_problem failed", prob != NULL);
     mu_assert("n_vars wrong", prob->n_vars == 3);
@@ -57,7 +57,7 @@ const char *test_problem_objective_forward(void)
     expr *x_constraint = new_variable(3, 1, 0, 3);
     expr *constraints[1] = {x_constraint};
 
-    problem *prob = new_problem(objective, constraints, 1, true);
+    problem *prob = new_problem(objective, constraints, 1, true, true);
 
     double u[3] = {1.0, 2.0, 3.0};
     problem_init_derivatives(prob);
@@ -105,7 +105,7 @@ const char *test_problem_constraint_forward(void)
 
     expr *constraints[2] = {log_c1, exp_c2};
 
-    problem *prob = new_problem(objective, constraints, 2, true);
+    problem *prob = new_problem(objective, constraints, 2, true, true);
 
     double u[2] = {2.0, 4.0};
     problem_init_derivatives(prob);
@@ -131,7 +131,7 @@ const char *test_problem_gradient(void)
     expr *log_x = new_log(x);
     expr *objective = new_sum(log_x, -1);
 
-    problem *prob = new_problem(objective, NULL, 0, true);
+    problem *prob = new_problem(objective, NULL, 0, true, true);
 
     double u[3] = {1.0, 2.0, 4.0};
     problem_init_derivatives(prob);
@@ -167,7 +167,7 @@ const char *test_problem_jacobian(void)
 
     expr *constraints[1] = {log_c1};
 
-    problem *prob = new_problem(objective, constraints, 1, true);
+    problem *prob = new_problem(objective, constraints, 1, true, true);
 
     double u[2] = {2.0, 4.0};
     problem_init_derivatives(prob);
@@ -231,7 +231,7 @@ const char *test_problem_jacobian_multi(void)
 
     expr *constraints[2] = {log_c1, exp_c2};
 
-    problem *prob = new_problem(objective, constraints, 2, true);
+    problem *prob = new_problem(objective, constraints, 2, true, true);
 
     double u[2] = {2.0, 4.0};
     problem_init_derivatives(prob);
@@ -308,7 +308,7 @@ const char *test_problem_hessian(void)
 
     expr *constraints[2] = {exp_c1, sin_c2};
 
-    problem *prob = new_problem(objective, constraints, 2, true);
+    problem *prob = new_problem(objective, constraints, 2, true, true);
 
     double u[3] = {1.0, 2.0, 3.0};
     problem_init_derivatives(prob);
@@ -363,7 +363,7 @@ const char *test_problem_hessian_shared_subexpr(void)
     expr *exp_log_x = new_exp(log_x);
     expr *constraints[2] = {log_x, exp_log_x};
 
-    problem *prob = new_problem(objective, constraints, 2, false);
+    problem *prob = new_problem(objective, constraints, 2, false, true);
     problem_init_derivatives(prob);
 
     double u[3] = {1.0, 2.0, 3.0};
@@ -405,7 +405,7 @@ const char *test_problem_hessian_sum_exp_left_matmul_dense_transpose(void)
     expr *exp_AX = new_exp(AX);
     expr *objective = new_sum(exp_AX, -1);
 
-    problem *prob = new_problem(objective, NULL, 0, false);
+    problem *prob = new_problem(objective, NULL, 0, false, true);
 
     problem_init_derivatives(prob);
     problem_objective_forward(prob, u_vals);
@@ -474,7 +474,7 @@ const char *test_problem_jacobian_spd_constraint_interleaved(void)
     expr *T = new_transpose(L);
     expr *constraints[1] = {T};
 
-    problem *prob = new_problem(objective, constraints, 1, false);
+    problem *prob = new_problem(objective, constraints, 1, false, true);
     problem_init_jacobian(prob);
 
     double u[6] = {0.1, 0.2, 0.3, -0.1, -0.2, -0.3};
@@ -525,7 +525,7 @@ const char *test_problem_jacobian_spd_sum_constraint(void)
     expr *S = new_sum(L, 1);
     expr *constraints[1] = {S};
 
-    problem *prob = new_problem(objective, constraints, 1, false);
+    problem *prob = new_problem(objective, constraints, 1, false, true);
     problem_init_jacobian(prob);
 
     double u[6] = {0.1, 0.2, 0.3, -0.1, -0.2, -0.3};

@@ -1,0 +1,327 @@
+/*
+ * Copyright 2026 Daniel Cederberg and William Zhang
+ *
+ * This file is part of the SparseDiffEngine project.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+#include "subexpr.h"
+#include "vectorize.h"
+#include "vectorize_internal.h"
+#include <stdlib.h>
+
+/* The laws: how k nodes of one kind become one node. vec_try_zip, at the
+   end, picks the law for a group of nodes. A new kind of atom is supported by
+   adding its law here. */
+
+static bool same_op(const expr *a, const expr *b)
+{
+    return a->forward_impl == b->forward_impl &&
+           a->jacobian_init_impl == b->jacobian_init_impl &&
+           a->local_jacobian == b->local_jacobian && a->d1 == b->d1 &&
+           a->d2 == b->d2 && (a->same_attrs == NULL || a->same_attrs(a, b));
+}
+
+static bool same_shape(const expr *a, const expr *b)
+{
+    return a->d1 == b->d1 && a->d2 == b->d2;
+}
+/* Is z, a zip whose first node is c, the same scalar k times? An atom over
+   such operands is computed once and repeated (loop invariants). */
+static bool repeats(const expr *z, const expr *c)
+{
+    if (expr_is_broadcast(z))
+    {
+        return z->left == c;
+    }
+    if (!expr_is_fixed_parameter(z) || !expr_is_fixed_parameter(c))
+    {
+        return false;
+    }
+    if (c->size != 1)
+    {
+        return false;
+    }
+    for (int i = 0; i < z->size; i++)
+    {
+        if (z->value[i] != c->value[0])
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* zip of the nodes' left children, or of their right children */
+static expr *zip_children(Pass *p, expr **nodes, int k, bool right)
+{
+    expr **children = (expr **) sp_malloc(k * sizeof(expr *));
+    for (int j = 0; j < k; j++)
+    {
+        children[j] = nodes[j]->left;
+        if (right)
+        {
+            children[j] = nodes[j]->right;
+        }
+    }
+    expr *z = vec_zip(p, children, k);
+    sp_free(children);
+    return z;
+}
+
+/* only elementwise atoms set new_same_atom (expr.h) */
+static bool is_elementwise(const expr *f)
+{
+    return f->new_same_atom != NULL;
+}
+
+/* The generic law: zip_j f(l_j, r_j) = f(zip_j l_j, zip_j r_j) */
+static expr *zip_elementwise(Pass *p, expr **nodes, int k)
+{
+    expr *first = nodes[0];
+    bool binary = first->right != NULL;
+    for (int j = 0; j < k; j++)
+    {
+        /* the children must have the node's shape (no broadcasting) */
+        if (!same_shape(nodes[j]->left, first) ||
+            (binary && !same_shape(nodes[j]->right, first)))
+        {
+            return NULL;
+        }
+    }
+    expr *l = zip_children(p, nodes, k, false);
+    expr *r = NULL;
+    if (binary)
+    {
+        r = zip_children(p, nodes, k, true);
+    }
+    if (repeats(l, first->left) && (!binary || repeats(r, first->right)) &&
+        (expr_is_broadcast(l) || (binary && expr_is_broadcast(r))))
+    {
+        return new_broadcast(first, 1, k); /* constants alone stay one constant */
+    }
+    if (binary && (l->var_id == NOT_A_VARIABLE || r->var_id != NOT_A_VARIABLE))
+    {
+        l = shaped(l, r->d1, r->d2); /* a bare variable keeps its shape */
+    }
+    else if (binary)
+    {
+        r = shaped(r, l->d1, l->d2);
+    }
+    return first->new_same_atom(first, l, r);
+}
+
+/* Entries of one node: a single gather, or the node itself */
+static expr *gather(expr **nodes, int k)
+{
+    if (k == 1)
+    {
+        return nodes[0];
+    }
+    expr *src = nodes[0]->left;
+    int n = nodes[0]->size, total = k * n;
+    int *idx = (int *) sp_malloc(total * sizeof(int));
+    bool identity = total == src->size;
+    for (int j = 0; j < k; j++)
+    {
+        memcpy(idx + j * n, ((index_expr *) nodes[j])->indices, n * sizeof(int));
+    }
+    for (int i = 0; i < total && identity; i++)
+    {
+        identity = idx[i] == i;
+    }
+    expr *z = src;
+    if (!identity)
+    {
+        z = new_index(src, nodes[0]->d1, k * nodes[0]->d2, idx, total);
+    }
+    sp_free(idx);
+    return z;
+}
+
+/* Entries of several nodes: one gather for each run of entries of one node.
+   A gather costs time in the size of the node it reads, so a partial run must
+   cover an eighth of that node. */
+static expr *zip_index(expr **nodes, int k)
+{
+    expr **pieces = (expr **) sp_malloc(k * sizeof(expr *));
+    int n_pieces = 0;
+    for (int i = 0, j; i < k; i = j)
+    {
+        /* [i, j): the run of nodes that read the same node as nodes[i] */
+        j = i + 1;
+        while (j < k && nodes[j]->left == nodes[i]->left)
+        {
+            j++;
+        }
+        int run = j - i;
+        bool covers_enough = 8 * run * nodes[i]->size >= nodes[i]->left->size;
+        if (run == k || covers_enough)
+        {
+            pieces[n_pieces++] = gather(nodes + i, run);
+        }
+        else
+        {
+            for (int t = i; t < j; t++)
+            {
+                pieces[n_pieces++] = nodes[t];
+            }
+        }
+    }
+    expr *z = NULL;
+    if (n_pieces == 1)
+    {
+        z = pieces[0];
+    }
+    else if (n_pieces < k)
+    {
+        for (int i = 0; i < n_pieces; i++)
+        {
+            pieces[i] =
+                shaped(pieces[i], nodes[0]->d1, pieces[i]->size / nodes[0]->d1);
+        }
+        z = new_hstack(pieces, n_pieces, nodes[0]->n_vars);
+    }
+    sp_free(pieces);
+    return z;
+}
+
+/* Constants: one constant. Updatable parameters are not merged. */
+static expr *zip_constants(expr **nodes, int k)
+{
+    int n = nodes[0]->size;
+    for (int j = 0; j < k; j++)
+    {
+        if (!expr_is_fixed_parameter(nodes[j]))
+        {
+            return NULL;
+        }
+    }
+    double *values = (double *) sp_malloc(k * n * sizeof(double));
+    for (int j = 0; j < k; j++)
+    {
+        memcpy(values + j * n, nodes[j]->value, n * sizeof(double));
+    }
+    expr *z = new_parameter(nodes[0]->d1, k * nodes[0]->d2, PARAM_FIXED,
+                            nodes[0]->n_vars, values);
+    sp_free(values);
+    return z;
+}
+
+/* Full sums: the column sums of the children laid out as (child size, k) */
+static expr *zip_sums(Pass *p, expr **nodes, int k)
+{
+    expr *first_child = nodes[0]->left;
+    for (int j = 0; j < k; j++)
+    {
+        if (((sum_expr *) nodes[j])->axis != -1 ||
+            !same_shape(nodes[j]->left, first_child))
+        {
+            return NULL;
+        }
+    }
+    return new_sum(shaped(zip_children(p, nodes, k, false), first_child->size, k),
+                   0);
+}
+
+/* Multiplications by constants: one, by the vector of the coefficients */
+static expr *zip_const_mults(Pass *p, expr **nodes, int k)
+{
+    bool scalar = expr_is_scalar_mult(nodes[0]);
+    int n = nodes[0]->size;
+    int param_size = n;
+    if (scalar)
+    {
+        param_size = 1;
+    }
+    double *values = (double *) sp_malloc(k * n * sizeof(double));
+    for (int j = 0; j < k; j++)
+    {
+        /* scalar_mult and vector_mult have the same layout */
+        expr *param = ((scalar_mult_expr *) nodes[j])->param_source;
+        if (!expr_is_fixed_parameter(param) || param->size != param_size)
+        {
+            sp_free(values);
+            return NULL;
+        }
+        if (scalar)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                values[j * n + i] = param->value[0];
+            }
+        }
+        else
+        {
+            for (int i = 0; i < n; i++)
+            {
+                values[j * n + i] = param->value[i];
+            }
+        }
+    }
+    expr *z = zip_children(p, nodes, k, false);
+    expr *coef = new_parameter(z->d1, z->d2, PARAM_FIXED, z->n_vars, values);
+    sp_free(values);
+    if (expr_is_broadcast(z) && repeats(z, nodes[0]->left) &&
+        repeats(coef, ((scalar_mult_expr *) nodes[0])->param_source))
+    {
+        free_expr(coef);
+        return new_broadcast(nodes[0], 1, k);
+    }
+    return new_vector_mult(coef, z);
+}
+
+/* zip, or NULL when no law does better than an hstack of the nodes */
+expr *vec_try_zip(Pass *p, expr **nodes, int k)
+{
+    expr *first = nodes[0];
+    bool all_one_node = true, all_same_op = true;
+    for (int j = 1; j < k; j++)
+    {
+        all_one_node = all_one_node && nodes[j] == first;
+        all_same_op = all_same_op && same_op(nodes[j], first);
+    }
+    if (all_one_node)
+    {
+        if (first->size == 1)
+        {
+            return new_broadcast(first, 1, k);
+        }
+        return NULL;
+    }
+    if (!all_same_op)
+    {
+        return NULL;
+    }
+    if (is_elementwise(first))
+    {
+        return zip_elementwise(p, nodes, k);
+    }
+    if (expr_is_index(first))
+    {
+        return zip_index(nodes, k);
+    }
+    if (expr_is_fixed_parameter(first))
+    {
+        return zip_constants(nodes, k);
+    }
+    if (expr_is_sum(first))
+    {
+        return zip_sums(p, nodes, k);
+    }
+    if (expr_is_scalar_mult(first) || expr_is_vector_mult(first))
+    {
+        return zip_const_mults(p, nodes, k);
+    }
+    return NULL;
+}

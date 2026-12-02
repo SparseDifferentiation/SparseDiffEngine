@@ -89,6 +89,17 @@ static bool is_affine(const expr *node)
     return node->left->is_affine(node->left) && node->right->is_affine(node->right);
 }
 
+bool expr_is_add(const expr *node)
+{
+    return node->forward_impl == forward;
+}
+
+static expr *new_same_atom(const expr *node, expr *left, expr *right)
+{
+    (void) node;
+    return new_add(left, right);
+}
+
 expr *new_add(expr *left, expr *right)
 {
     assert(left->d1 == right->d1 && left->d2 == right->d2);
@@ -100,6 +111,7 @@ expr *new_add(expr *left, expr *right)
     node->right = right;
     expr_retain(left);
     expr_retain(right);
+    node->new_same_atom = new_same_atom;
 
     return node;
 }

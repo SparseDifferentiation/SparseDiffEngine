@@ -43,7 +43,7 @@ const char *profile_memory(void)
     expr *e = new_exp(AX);
     expr *cost = new_sum(e, -1);
 
-    problem *prob = new_problem(cost, NULL, 0, /*verbose=*/true);
+    problem *prob = new_problem(cost, NULL, 0, /*verbose=*/true, true);
 
     problem_init_derivatives(prob);
     problem_objective_forward(prob, u);

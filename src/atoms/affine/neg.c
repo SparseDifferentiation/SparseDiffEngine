@@ -86,6 +86,13 @@ static bool is_affine(const expr *node)
     return node->left->is_affine(node->left);
 }
 
+static expr *new_same_atom(const expr *node, expr *left, expr *right)
+{
+    (void) node;
+    (void) right;
+    return new_neg(left);
+}
+
 expr *new_neg(expr *child)
 {
     expr *node = (expr *) sp_calloc(1, sizeof(expr));
@@ -94,6 +101,7 @@ expr *new_neg(expr *child)
               eval_wsum_hess_impl, NULL);
     node->left = child;
     expr_retain(child);
+    node->new_same_atom = new_same_atom;
 
     return node;
 }
