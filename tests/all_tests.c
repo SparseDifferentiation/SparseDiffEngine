@@ -330,6 +330,7 @@ int main(void)
     mu_run_test(test_wsum_hess_vstack_matrix, tests_run);
     mu_run_test(test_wsum_hess_index_log, tests_run);
     mu_run_test(test_wsum_hess_index_repeated, tests_run);
+    mu_run_test(test_wsum_hess_index_single, tests_run);
     mu_run_test(test_wsum_hess_sum_index_log, tests_run);
     mu_run_test(test_wsum_hess_quad_over_lin_xy, tests_run);
     mu_run_test(test_wsum_hess_quad_over_lin_yx, tests_run);
