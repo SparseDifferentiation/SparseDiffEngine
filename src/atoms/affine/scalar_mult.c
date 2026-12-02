@@ -126,6 +126,11 @@ static void free_type_data(expr *node)
     }
 }
 
+bool expr_is_scalar_mult(const expr *node)
+{
+    return node->forward_impl == forward;
+}
+
 expr *new_scalar_mult(expr *param_node, expr *child)
 {
     scalar_mult_expr *mult_node =

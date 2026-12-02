@@ -174,6 +174,17 @@ bool is_affine_elementwise(const expr *node)
     return false;
 }
 
+/* an attribute-free elementwise atom is its three functions */
+static expr *new_same_atom(const expr *node, expr *left, expr *right)
+{
+    (void) right;
+    expr *copy = new_elementwise(left);
+    copy->forward_impl = node->forward_impl;
+    copy->local_jacobian = node->local_jacobian;
+    copy->local_wsum_hess = node->local_wsum_hess;
+    return copy;
+}
+
 void init_elementwise(expr *node, expr *child)
 {
     /* Initialize base fields */
@@ -185,6 +196,7 @@ void init_elementwise(expr *node, expr *child)
     /* Set left child */
     node->left = child;
     expr_retain(child);
+    node->new_same_atom = new_same_atom;
 }
 
 expr *new_elementwise(expr *child)
