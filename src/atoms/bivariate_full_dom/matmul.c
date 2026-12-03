@@ -234,10 +234,7 @@ static void jacobian_init_chain_rule(expr *node)
     mnode->X = new_permuted_dense_full(m, k, NULL);
     mnode->term1 = BA_dense_kron_I_matrices_alloc(mnode->YT, m, f->jacobian);
     mnode->term2 = BA_kron_matrices_alloc(mnode->X, n, g->jacobian);
-    int max_nnz = mnode->term1->nnz + mnode->term2->nnz;
-    max_nnz = MIN(max_nnz, sat_mul_int(node->size, node->n_vars));
-    node->jacobian = new_sparse_matrix_alloc(node->size, node->n_vars, max_nnz);
-    sum_matrices_alloc(mnode->term1, mnode->term2, node->jacobian);
+    node->jacobian = sum_matrices_alloc(mnode->term1, mnode->term2);
 }
 
 static void eval_jacobian_chain_rule(expr *node)

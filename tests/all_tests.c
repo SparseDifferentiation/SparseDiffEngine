@@ -85,6 +85,7 @@
 #include "wsum_hess/bivariate_restricted_dom/test_rel_entr.h"
 #include "wsum_hess/bivariate_restricted_dom/test_rel_entr_scalar_vector.h"
 #include "wsum_hess/bivariate_restricted_dom/test_rel_entr_vector_scalar.h"
+#include "wsum_hess/composite/test_binary_sums.h"
 #include "wsum_hess/composite/test_chain_rule_wsum_hess.h"
 #include "wsum_hess/composite/test_shared_dag.h"
 #include "wsum_hess/elementwise_full_dom/test_exp.h"
@@ -119,6 +120,8 @@ int main(void)
 
 #ifndef PROFILE_ONLY
     printf("--- Forward Pass Tests ---\n");
+    mu_run_test(test_binary_sum_models, tests_run);
+    mu_run_test(test_binary_sum_matmul_composition, tests_run);
     mu_run_test(test_variable, tests_run);
     mu_run_test(test_constant, tests_run);
     mu_run_test(test_addition, tests_run);

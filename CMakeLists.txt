@@ -128,6 +128,10 @@ if(NOT SKBUILD)
     if(PROFILE_ONLY)
         target_compile_definitions(all_tests PRIVATE PROFILE_ONLY)
         message(STATUS "Building ONLY profiling tests")
+        add_executable(binary_sum_profile tests/profiling/profile_binary_sums.c)
+        target_include_directories(binary_sum_profile PRIVATE
+            ${PROJECT_SOURCE_DIR}/tests)
+        target_link_libraries(binary_sum_profile dnlp_diff)
     endif()
     
     add_test(NAME AllTests COMMAND all_tests)

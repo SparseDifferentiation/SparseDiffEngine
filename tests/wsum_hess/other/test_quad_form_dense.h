@@ -96,6 +96,8 @@ const char *test_wsum_hess_quad_form_dense_exp(void)
 
     mu_assert("dense quad_form nonlinear composition wsum_hess failed",
               check_wsum_hess(node, u_vals, &w, NUMERICAL_DIFF_DEFAULT_H));
+    mu_assert("quad_form binary Hessian sum remains dense",
+              node->wsum_hess->kind == MATRIX_PERMUTED_DENSE);
 
     free_expr(node);
     return 0;
