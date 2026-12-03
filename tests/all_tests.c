@@ -120,8 +120,6 @@ int main(void)
 
 #ifndef PROFILE_ONLY
     printf("--- Forward Pass Tests ---\n");
-    mu_run_test(test_binary_sum_models, tests_run);
-    mu_run_test(test_binary_sum_matmul_composition, tests_run);
     mu_run_test(test_variable, tests_run);
     mu_run_test(test_constant, tests_run);
     mu_run_test(test_addition, tests_run);
@@ -397,6 +395,10 @@ int main(void)
     mu_run_test(test_wsum_hess_add_shared_subexpr, tests_run);
     mu_run_test(test_wsum_hess_multiply_shared_subexpr, tests_run);
     mu_run_test(test_wsum_hess_matmul_shared_subexpr, tests_run);
+    mu_run_test(test_binary_sum_add_dense, tests_run);
+    mu_run_test(test_binary_sum_multiply_dense, tests_run);
+    mu_run_test(test_binary_sum_multiply_sparse, tests_run);
+    mu_run_test(test_binary_sum_matmul_dense, tests_run);
     mu_run_test(test_shared_dag_chain, tests_run);
     mu_run_test(test_shared_dag_scaling_atoms, tests_run);
     mu_run_test(test_shared_dag_quad_form, tests_run);
