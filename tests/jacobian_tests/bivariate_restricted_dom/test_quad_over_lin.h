@@ -122,6 +122,8 @@ const char *test_quad_over_lin4(void)
     eval_jacobian(node);
 
     double expected_vals[4] = {-76.25, 71.0, 94.0, 117.0};
+    mu_assert("composed quad_over_lin keeps full row dense",
+              node->jacobian->kind == MATRIX_PERMUTED_DENSE);
     int expected_Ap[2] = {0, 4};
     int expected_Ai[4] = {2, 5, 6, 7};
 

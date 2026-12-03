@@ -100,9 +100,7 @@ static void jacobian_init_impl(expr *node)
         ey->i[0] = y->var_id;
         qnode->ypart = new_sparse_matrix(ey);
 
-        node->jacobian =
-            new_sparse_matrix_alloc(1, node->n_vars, qnode->xpart->nnz + 1);
-        sum_matrices_alloc(qnode->xpart, qnode->ypart, node->jacobian);
+        node->jacobian = sum_matrices_alloc(qnode->xpart, qnode->ypart);
     }
 }
 

@@ -50,11 +50,7 @@ static void jacobian_init_impl(expr *node)
 {
     jacobian_init(node->left);
     jacobian_init(node->right);
-    int nnz_max = node->left->jacobian->nnz + node->right->jacobian->nnz;
-    node->jacobian = new_sparse_matrix_alloc(node->size, node->n_vars, nnz_max);
-
-    /* fill sparsity pattern */
-    sum_matrices_alloc(node->left->jacobian, node->right->jacobian, node->jacobian);
+    node->jacobian = sum_matrices_alloc(node->left->jacobian, node->right->jacobian);
 }
 
 static void eval_jacobian_impl(expr *node)

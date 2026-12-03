@@ -116,11 +116,8 @@ void wsum_hess_init_elementwise(expr *node)
             node->work->hess_term2 = copy_sparsity_matrices_alloc(child->wsum_hess);
 
             /* wsum_hess = term1 + term2 */
-            int max_nnz = node->work->hess_term1->nnz + node->work->hess_term2->nnz;
             node->wsum_hess =
-                new_sparse_matrix_alloc(node->n_vars, node->n_vars, max_nnz);
-            sum_matrices_alloc(node->work->hess_term1, node->work->hess_term2,
-                               node->wsum_hess);
+                sum_matrices_alloc(node->work->hess_term1, node->work->hess_term2);
         }
     }
 }
