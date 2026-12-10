@@ -15,10 +15,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+#include "atoms/elementwise_full_dom.h"
 #include "atoms/elementwise_restricted_dom.h"
 #include <math.h>
 
-static void log_forward(expr *node, const double *u)
+static void forward(expr *node, const double *u)
 {
     expr_forward(node->left, u);
 
@@ -28,32 +29,30 @@ static void log_forward(expr *node, const double *u)
     }
 }
 
-static void log_eval_jacobian(expr *node)
+static void local_jacobian(expr *node, double *vals)
 {
     double *x = node->left->value;
-    double *jx = node->jacobian->x;
     for (int j = 0; j < node->size; j++)
     {
-        jx[j] = 1.0 / x[j];
+        vals[j] = 1.0 / x[j];
     }
 }
 
-static void log_eval_wsum_hess(expr *node, const double *w)
+static void local_wsum_hess(expr *node, double *out, const double *w)
 {
     double *x = node->left->value;
-    double *hx = node->wsum_hess->x;
     for (int j = 0; j < node->size; j++)
     {
-        hx[j] = -w[j] / (x[j] * x[j]);
+        out[j] = -w[j] / (x[j] * x[j]);
     }
 }
 
 expr *new_log(expr *child)
 {
-    expr *node = new_restricted(child);
+    expr *node = new_elementwise(child);
     if (!node) return NULL;
-    node->forward_impl = log_forward;
-    node->eval_jacobian_impl = log_eval_jacobian;
-    node->eval_wsum_hess_impl = log_eval_wsum_hess;
+    node->forward_impl = forward;
+    node->local_jacobian = local_jacobian;
+    node->local_wsum_hess = local_wsum_hess;
     return node;
 }

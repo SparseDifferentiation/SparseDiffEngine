@@ -22,15 +22,12 @@ const char *test_log(void)
     return 0;
 }
 
-/* Restricted-domain atoms are leaf-only: a non-variable child must be
-   rejected at construction (NULL), and the caller keeps ownership of it. */
-const char *test_restricted_rejects_non_variable_child(void)
+const char *test_bivariate_restricted_rejects_invalid_children(void)
 {
     CSR_matrix *A = new_csr_random(3, 4, 1.0);
     expr *x = new_variable(4, 1, 0, 4);
     expr *Ax = new_left_matmul(NULL, x, A);
 
-    mu_assert("log of affine child should be NULL", new_log(Ax) == NULL);
     mu_assert("rel_entr of affine child should be NULL",
               new_rel_entr_vector_args(Ax, x) == NULL);
     mu_assert("rel_entr of same variable should be NULL",

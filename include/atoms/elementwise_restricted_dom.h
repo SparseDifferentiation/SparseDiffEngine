@@ -20,14 +20,6 @@
 
 #include "expr.h"
 
-/* Shared init functions for restricted domain atoms
- * (variable-child only, no linear operator support).
- * The constructors return NULL for a non-variable child. */
-void jacobian_init_restricted(expr *node);
-void wsum_hess_init_restricted(expr *node);
-bool is_affine_restricted(const expr *node);
-expr *new_restricted(expr *child);
-
 expr *new_log(expr *child);
 expr *new_entr(expr *child);
 expr *new_atanh(expr *child);
