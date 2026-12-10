@@ -1,9 +1,73 @@
+#include <math.h>
 #include <string.h>
 
 #include "atoms/affine.h"
 #include "atoms/elementwise_full_dom.h"
+#include "atoms/elementwise_restricted_dom.h"
 #include "minunit.h"
 #include "numerical_diff.h"
+#include "test_helpers.h"
+
+const char *test_restricted_affine_composition(void)
+{
+    const double u[] = {0.1, 0.2};
+    const double w[] = {2.0, -0.5};
+    const struct
+    {
+        expr *(*construct)(expr *);
+        double expected[2];
+        const char *name;
+    } cases[] = {
+        {new_log, {log(0.3), log(0.6)}, "log(Ax)"},
+        {new_entr, {-0.3 * log(0.3), -0.6 * log(0.6)}, "entr(Ax)"},
+        {new_atanh, {atanh(0.3), atanh(0.6)}, "atanh(Ax)"},
+        {new_tan, {tan(0.3), tan(0.6)}, "tan(Ax)"},
+    };
+    CSR_matrix *A = new_CSR_matrix(2, 2, 3);
+    const int p[] = {0, 2, 3}, i[] = {0, 1, 1};
+    const double a[] = {1, 1, 3};
+    memcpy(A->p, p, sizeof(p));
+    memcpy(A->i, i, sizeof(i));
+    memcpy(A->x, a, sizeof(a));
+
+    for (size_t k = 0; k < sizeof(cases) / sizeof(cases[0]); k++)
+    {
+        expr *x = new_variable(2, 1, 0, 2);
+        expr *node = cases[k].construct(new_left_matmul(NULL, x, A));
+        mu_assert(cases[k].name, node != NULL);
+        node->forward(node, u);
+        mu_assert(cases[k].name,
+                  cmp_double_array(node->value, cases[k].expected, 2));
+        mu_assert(cases[k].name,
+                  check_jacobian_num(node, u, NUMERICAL_DIFF_DEFAULT_H));
+        mu_assert(cases[k].name,
+                  check_wsum_hess(node, u, w, NUMERICAL_DIFF_DEFAULT_H));
+        free_expr(node);
+    }
+    free_CSR_matrix(A);
+    return 0;
+}
+
+const char *test_log_exp_composition(void)
+{
+    const double u[] = {-0.4, 0.7}, w[] = {2.0, -0.5};
+    const double ones[] = {1, 1}, zeros[] = {0, 0};
+    const int p[] = {0, 1, 2}, i[] = {0, 1};
+    expr *node = new_log(new_exp(new_variable(2, 1, 0, 2)));
+    mu_assert("log(exp(x)) should construct", node != NULL);
+    node->forward(node, u);
+    jacobian_init(node);
+    wsum_hess_init(node);
+    eval_jacobian(node);
+    eval_wsum_hess(node, w);
+    mu_assert("log(exp(x)) Jacobian should be identity",
+              cmp_sparsity(node->jacobian, p, i, 2, 2) &&
+                  cmp_values(node->jacobian, ones, 2));
+    mu_assert("log(exp(x)) Hessian terms should cancel",
+              cmp_values(node->wsum_hess, zeros, 2));
+    free_expr(node);
+    return 0;
+}
 
 const char *test_check_jacobian_composite_exp(void)
 {
