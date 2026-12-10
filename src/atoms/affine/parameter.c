@@ -65,6 +65,12 @@ static bool is_affine(const expr *node)
     return true;
 }
 
+bool expr_is_fixed_parameter(const expr *node)
+{
+    return node->forward_impl == forward &&
+           ((const parameter_expr *) node)->param_id == PARAM_FIXED;
+}
+
 expr *new_parameter(int d1, int d2, int param_id, int n_vars, const double *values)
 {
     parameter_expr *pnode = (parameter_expr *) sp_calloc(1, sizeof(parameter_expr));

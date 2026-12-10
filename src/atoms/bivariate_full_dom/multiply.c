@@ -228,6 +228,12 @@ static bool is_affine(const expr *node)
     return false;
 }
 
+static expr *new_same_atom(const expr *node, expr *left, expr *right)
+{
+    (void) node;
+    return new_elementwise_mult(left, right);
+}
+
 expr *new_elementwise_mult(expr *left, expr *right)
 {
     elementwise_mult_expr *mul_node =
@@ -241,6 +247,7 @@ expr *new_elementwise_mult(expr *left, expr *right)
     node->right = right;
     expr_retain(left);
     expr_retain(right);
+    node->new_same_atom = new_same_atom;
 
     return node;
 }

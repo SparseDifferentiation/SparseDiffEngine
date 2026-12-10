@@ -41,6 +41,14 @@ typedef bool (*is_affine_fn)(const struct expr *node);
 typedef void (*free_type_data_fn)(struct expr *node);
 typedef bool (*set_needs_refresh_children_fn)(struct expr *node);
 
+/* Builds a new node of node's atom, with node's attributes, over other
+   children; right is NULL for a unary atom. Set by elementwise atoms only. */
+typedef struct expr *(*new_same_atom_fn)(const struct expr *node, struct expr *left,
+                                         struct expr *right);
+/* Do two nodes of one atom have the same attributes (e.g. the exponent of a
+   power)? Only atoms that set `new_same_atom` and have attributes need it. */
+typedef bool (*same_attrs_fn)(const struct expr *a, const struct expr *b);
+
 /* AFFINITY_UNKNOWN must be 0 (the workspace is calloc'ed) */
 typedef enum
 {
@@ -106,6 +114,9 @@ typedef struct expr
     /* For nodes with children outside left/right (see expr_set_needs_refresh).
        Must return whether those children contain an updatable parameter. */
     set_needs_refresh_children_fn set_needs_refresh_children;
+    new_same_atom_fn new_same_atom; /* elementwise atoms; NULL otherwise */
+    same_attrs_fn same_attrs;       /* NULL: no attributes */
+    int pass_id;                    /* scratch index of a graph pass; else 0 */
     Expr_Work *work;
     bool has_params;              /* subtree has an updatable parameter */
     bool needs_parameter_refresh; /* cached parameter data is stale */

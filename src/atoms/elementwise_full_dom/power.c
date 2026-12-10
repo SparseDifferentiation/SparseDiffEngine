@@ -99,6 +99,17 @@ static void local_wsum_hess(expr *node, double *out, const double *w)
     }
 }
 
+static expr *new_same_atom(const expr *node, expr *left, expr *right)
+{
+    (void) right;
+    return new_power(left, ((const power_expr *) node)->p);
+}
+
+static bool same_attrs(const expr *a, const expr *b)
+{
+    return ((const power_expr *) a)->p == ((const power_expr *) b)->p;
+}
+
 expr *new_power(expr *child, double p)
 {
     /* Allocate the type-specific struct */
@@ -111,6 +122,8 @@ expr *new_power(expr *child, double p)
 
     /* Set type-specific field */
     pnode->p = p;
+    node->new_same_atom = new_same_atom;
+    node->same_attrs = same_attrs;
 
     return node;
 }

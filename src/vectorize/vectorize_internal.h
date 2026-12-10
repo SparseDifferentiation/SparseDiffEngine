@@ -1,0 +1,107 @@
+/*
+ * Copyright 2026 Daniel Cederberg and William Zhang
+ *
+ * This file is part of the SparseDiffEngine project.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+#ifndef VECTORIZE_INTERNAL_H
+#define VECTORIZE_INTERNAL_H
+
+/* Shared by the two halves of the vectorization pass (see include/vectorize.h
+   for the design): zip.c and laws.c merge k nodes into one, pass.c decides
+   which nodes to merge. */
+
+#include "atoms/affine.h"
+#include "expr.h"
+#include "sparsediff_linalg/tracked_alloc.h"
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+
+/* ------------------------------------------------------------------------
+   The pass state: info[node->pass_id] for every node under the roots,
+   numbered children first. The pass holds a reference to these nodes, to
+   their replacements and to every zip, so nothing is freed while it runs.
+   ------------------------------------------------------------------------ */
+typedef struct
+{
+    expr *node;
+    expr *replacement;    /* the node's replacement (itself until it is rewritten) */
+    uint64_t sig;         /* structure of the subtree: equal for isomorphic nodes */
+    uint64_t sources;     /* the nodes that the subtree's index nodes read from */
+    int parents;          /* references from other nodes' children, and from roots */
+    int first_memo;       /* 1 + index of the last zip built with this node first */
+    bool in_parent_chain; /* an add that is part of its only parent's chain */
+} Info;
+
+typedef struct
+{
+    expr **nodes; /* a copy of the k nodes */
+    int k;
+    expr *zip;
+    int next; /* 1 + index of the next zip with the same first node */
+} Memo;
+
+typedef struct
+{
+    Info *info; /* 1-based: the nodes under the roots, then nodes of the pass */
+    int n_info, cap_info;
+    Memo *memo;
+    int n_memo, cap_memo;
+    int depth; /* of the recursion in zip */
+} Pass;
+
+/* room for element n of the array v */
+static inline void *grow(void *v, int n, int *cap, size_t size)
+{
+    if (n < *cap)
+    {
+        return v;
+    }
+    *cap = 2 * n + 64;
+    return sp_realloc(v, *cap * size);
+}
+#define PUSH(v, n, cap, x) ((v) = grow(v, n, &(cap), sizeof *(v)), (v)[(n)++] = (x))
+
+/* give node the next number and a fresh Info */
+static inline Info *add_info(Pass *p, expr *node)
+{
+    p->info = (Info *) grow(p->info, p->n_info + 1, &p->cap_info, sizeof(Info));
+    node->pass_id = ++p->n_info;
+    Info *info = &p->info[p->n_info];
+    memset(info, 0, sizeof(Info));
+    info->node = info->replacement = node;
+    return info;
+}
+
+/* z, as a node of shape (d1, d2) */
+static inline expr *shaped(expr *z, int d1, int d2)
+{
+    return z->d1 == d1 && z->d2 == d2 ? z : new_reshape(z, d1, d2);
+}
+
+/* ------------------------------------------------------------------------
+   zip (zip.c): one node whose flat value is the concatenation of k nodes of
+   equal shape. Only the flat (column-major) layout of the result is defined.
+   ------------------------------------------------------------------------ */
+
+/* Each zip is built once and remembered, so asking again returns the same
+   node. Falls back to an hstack of the nodes when no law applies. */
+expr *vec_zip(Pass *p, expr **nodes, int k);
+
+/* zip by one of the laws (laws.c), or NULL when no law does better than an
+   hstack of the nodes */
+expr *vec_try_zip(Pass *p, expr **nodes, int k);
+
+#endif /* VECTORIZE_INTERNAL_H */

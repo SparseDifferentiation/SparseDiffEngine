@@ -26,6 +26,7 @@
 
 typedef struct
 {
+    double time_vectorize; /* re-vectorization pass in new_problem */
     double time_init_derivatives;
     double time_eval_jacobian;
     double time_eval_gradient;
@@ -72,9 +73,12 @@ typedef struct problem
     bool verbose;
 } problem;
 
-/* Retains objective and constraints (shared ownership with caller) */
+/* Retains objective and constraints (shared ownership with caller). With
+   vectorize set, the roots are first re-vectorized (vectorize.h): the problem
+   then holds the roots the pass returns, which need not be the ones passed
+   in. */
 problem *new_problem(expr *objective, expr **constraints, int n_constraints,
-                     bool verbose);
+                     bool verbose, bool vectorize);
 void problem_init_jacobian(problem *prob);
 void problem_init_hessian(problem *prob);
 void problem_init_derivatives(problem *prob);
