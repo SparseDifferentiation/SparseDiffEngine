@@ -19,7 +19,7 @@
 #include "atoms/elementwise_restricted_dom.h"
 #include <math.h>
 
-static void tan_forward(expr *node, const double *u)
+static void forward(expr *node, const double *u)
 {
     expr_forward(node->left, u);
     for (int i = 0; i < node->size; i++)
@@ -28,23 +28,23 @@ static void tan_forward(expr *node, const double *u)
     }
 }
 
-static void local_jacobian(expr *node, double *jx)
+static void local_jacobian(expr *node, double *vals)
 {
     double *x = node->left->value;
     for (int j = 0; j < node->size; j++)
     {
         double c = cos(x[j]);
-        jx[j] = 1.0 / (c * c);
+        vals[j] = 1.0 / (c * c);
     }
 }
 
-static void local_wsum_hess(expr *node, double *hx, const double *w)
+static void local_wsum_hess(expr *node, double *out, const double *w)
 {
     double *x = node->left->value;
     for (int j = 0; j < node->size; j++)
     {
         double c = cos(x[j]);
-        hx[j] = 2.0 * w[j] * node->value[j] / (c * c);
+        out[j] = 2.0 * w[j] * node->value[j] / (c * c);
     }
 }
 
@@ -52,7 +52,7 @@ expr *new_tan(expr *child)
 {
     expr *node = new_elementwise(child);
     if (!node) return NULL;
-    node->forward_impl = tan_forward;
+    node->forward_impl = forward;
     node->local_jacobian = local_jacobian;
     node->local_wsum_hess = local_wsum_hess;
     return node;
