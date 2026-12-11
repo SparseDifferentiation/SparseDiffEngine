@@ -85,6 +85,7 @@ expr *new_cos(expr *child)
 {
     expr *node = new_elementwise(child);
     node->forward_impl = cos_forward;
+    node->unary_map = new_cos;
     node->local_jacobian = cos_local_jacobian;
     node->local_wsum_hess = cos_local_wsum_hess;
     return node;

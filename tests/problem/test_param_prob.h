@@ -25,7 +25,7 @@ const char *test_param_scalar_mult_problem(void)
     expr *a_param = new_parameter(1, 1, 0, n, theta);
     expr *scaled = new_scalar_mult(a_param, log_x);
     expr *objective = new_sum(scaled, -1);
-    problem *prob = new_problem(objective, NULL, 0, false);
+    problem *prob = new_problem(objective, NULL, 0, false, true);
 
     /* register parameters and fill sparsity patterns */
     expr *param_nodes[1] = {a_param};
@@ -72,7 +72,7 @@ const char *test_param_scalar_mult_problem_with_constant(void)
     expr *c = new_parameter(1, 1, PARAM_FIXED, n, &c_val);
     expr *scaled = new_scalar_mult(a_param, new_add(new_sum(log_x, -1), c));
     expr *objective = new_sum(scaled, -1);
-    problem *prob = new_problem(objective, NULL, 0, false);
+    problem *prob = new_problem(objective, NULL, 0, false, true);
 
     /* register parameters and fill sparsity patterns */
     expr *param_nodes[1] = {a_param};
@@ -117,7 +117,7 @@ const char *test_param_vector_mult_problem(void)
     expr *p_param = new_parameter(2, 1, 0, n, theta);
     expr *constraint = new_vector_mult(p_param, x);
     expr *constraints[1] = {constraint};
-    problem *prob = new_problem(objective, constraints, 1, false);
+    problem *prob = new_problem(objective, constraints, 1, false, true);
 
     /* register parameters and fill sparsity patterns */
     expr *param_nodes[1] = {p_param};
@@ -173,7 +173,7 @@ const char *test_param_left_matmul_problem(void)
 
     expr *constraint = new_left_matmul_dense(A_param, x, 2, 2, NULL);
     expr *constraints[1] = {constraint};
-    problem *prob = new_problem(objective, constraints, 1, false);
+    problem *prob = new_problem(objective, constraints, 1, false, true);
 
     /* register parameters and fill sparsity patterns*/
     expr *param_nodes[1] = {A_param};
@@ -233,7 +233,7 @@ const char *test_param_right_matmul_problem(void)
 
     expr *constraint = new_right_matmul_dense(A_param, x, 2, 2, NULL);
     expr *constraints[1] = {constraint};
-    problem *prob = new_problem(objective, constraints, 1, false);
+    problem *prob = new_problem(objective, constraints, 1, false, true);
 
     /* register parameters and fill sparsity patterns */
     expr *param_nodes[1] = {A_param};
@@ -298,7 +298,7 @@ const char *test_param_fixed_skip_in_update(void)
     expr *sum_b_x = new_sum(b_x, -1);
 
     expr *objective = new_add(sum_a_log, sum_b_x);
-    problem *prob = new_problem(objective, NULL, 0, false);
+    problem *prob = new_problem(objective, NULL, 0, false, true);
 
     /* register parameters and fill sparsity patterns */
     expr *param_nodes[1] = {b_param};
@@ -349,7 +349,7 @@ const char *test_param_left_matmul_rectangular(void)
 
     expr *constraint = new_left_matmul_dense(A_param, x, 3, 2, NULL);
     expr *constraints[1] = {constraint};
-    problem *prob = new_problem(objective, constraints, 1, false);
+    problem *prob = new_problem(objective, constraints, 1, false, true);
 
     /* register parameters and fill sparsity patterns */
     expr *param_nodes[1] = {A_param};
@@ -414,7 +414,7 @@ const char *test_param_right_matmul_rectangular(void)
 
     expr *constraint = new_right_matmul_dense(A_param, x, 2, 3, NULL);
     expr *constraints[1] = {constraint};
-    problem *prob = new_problem(objective, constraints, 1, false);
+    problem *prob = new_problem(objective, constraints, 1, false, true);
 
     /* register parameters and fill sparsity patterns */
     expr *param_nodes[1] = {A_param};
@@ -480,7 +480,7 @@ const char *test_param_shared_left_matmul_problem(void)
     expr *constraints[2];
     constraints[0] = new_left_matmul_dense(A_param, x, 2, 2, NULL);
     constraints[1] = new_left_matmul_dense(A_param, y, 2, 2, NULL);
-    problem *prob = new_problem(objective, constraints, 2, false);
+    problem *prob = new_problem(objective, constraints, 2, false, true);
 
     /* register parameters and fill sparsity patterns */
     expr *param_nodes[1] = {A_param};
@@ -549,7 +549,7 @@ const char *test_param_convolve_problem(void)
     expr *a_param = new_parameter(3, 1, 0, n, theta);
     expr *constraint = new_convolve(a_param, exp_x);
     expr *constraints[1] = {constraint};
-    problem *prob = new_problem(objective, constraints, 1, true);
+    problem *prob = new_problem(objective, constraints, 1, true, true);
 
     /* register parameters and fill sparsity patterns */
     expr *param_nodes[1] = {a_param};
@@ -639,7 +639,7 @@ const char *test_problem_jacobian_memcpy_skip(void)
     expr *exp_c = new_exp(x);
 
     expr *constraints[2] = {scaled, exp_c};
-    problem *prob = new_problem(objective, constraints, 2, false);
+    problem *prob = new_problem(objective, constraints, 2, false, true);
     expr *param_nodes[1] = {a_param};
     problem_register_params(prob, param_nodes, 1);
     problem_init_derivatives(prob);

@@ -84,6 +84,11 @@ static bool is_affine(const expr *node)
     return node->left->is_affine(node->left) && node->right->is_affine(node->right);
 }
 
+bool expr_is_add(const expr *node)
+{
+    return node->forward_impl == forward;
+}
+
 expr *new_add(expr *left, expr *right)
 {
     assert(left->d1 == right->d1 && left->d2 == right->d2);

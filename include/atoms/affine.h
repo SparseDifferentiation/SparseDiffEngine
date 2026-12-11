@@ -24,6 +24,12 @@
 expr *new_add(expr *left, expr *right);
 expr *new_neg(expr *child);
 
+/* Is the node this atom? */
+bool expr_is_add(const expr *node);
+bool expr_is_index(const expr *node);
+/* A constant leaf: parameter node with param_id == PARAM_FIXED. */
+bool expr_is_fixed_parameter(const expr *node);
+
 expr *new_sum(expr *child, int axis);
 expr *new_hstack(expr **args, int n_args, int n_vars);
 expr *new_vstack(expr **args, int n_args, int n_vars);

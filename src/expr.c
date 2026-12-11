@@ -72,6 +72,7 @@ void init_expr(expr *node, int d1, int d2, int n_vars, forward_fn forward,
     node->var_id = NOT_A_VARIABLE;
     node->forward = expr_forward_root;
     node->forward_impl = forward;
+    node->unary_map = NULL;
     node->jacobian_init_impl = jacobian_init;
     node->eval_jacobian_impl = eval_jacobian;
     node->is_affine = expr_is_affine;

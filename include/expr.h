@@ -41,6 +41,8 @@ typedef bool (*is_affine_fn)(const struct expr *node);
 typedef void (*free_type_data_fn)(struct expr *node);
 typedef bool (*set_needs_refresh_children_fn)(struct expr *node);
 
+typedef struct expr *(*unary_constructor_fn)(struct expr *child);
+
 /* AFFINITY_UNKNOWN must be 0 (the workspace is calloc'ed) */
 typedef enum
 {
@@ -106,6 +108,8 @@ typedef struct expr
     /* For nodes with children outside left/right (see expr_set_needs_refresh).
        Must return whether those children contain an updatable parameter. */
     set_needs_refresh_children_fn set_needs_refresh_children;
+    /* Opt-in for loop vectorization: this constructor alone identifies the map. */
+    unary_constructor_fn unary_map;
     Expr_Work *work;
     bool has_params;              /* subtree has an updatable parameter */
     bool needs_parameter_refresh; /* cached parameter data is stale */

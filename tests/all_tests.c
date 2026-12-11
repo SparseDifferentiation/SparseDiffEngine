@@ -63,6 +63,7 @@
 #include "problem/test_param_prob.h"
 #include "problem/test_param_source_refresh.h"
 #include "problem/test_problem.h"
+#include "vectorize/test_vectorize.h"
 #include "wsum_hess/affine/test_broadcast.h"
 #include "wsum_hess/affine/test_convolve.h"
 #include "wsum_hess/affine/test_diag_mat.h"
@@ -459,6 +460,11 @@ int main(void)
     mu_run_test(test_const_hstack_left_matmul, tests_run);
     mu_run_test(test_param_hstack_left_matmul, tests_run);
     mu_run_test(test_param_scalar_mult_convolve, tests_run);
+    printf("\n--- Vectorize Tests ---\n");
+    mu_run_test(test_vectorize_loop_reduction, tests_run);
+    mu_run_test(test_vectorize_loop_rows, tests_run);
+    mu_run_test(test_vectorize_nonloops, tests_run);
+    mu_run_test(test_vectorize_parameter_seed, tests_run);
 #endif /* PROFILE_ONLY */
 
 #ifdef PROFILE_ONLY

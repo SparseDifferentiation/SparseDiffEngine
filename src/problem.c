@@ -21,15 +21,17 @@
 #include "sparsediff_linalg/matrix_vstack.h"
 #include "sparsediff_linalg/tracked_alloc.h"
 #include "subexpr.h"
+#include "vectorize.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-/* Store the objective and constraints in the problem, which holds one
-   reference on each. */
+/* Hold the original roots until the problem owns all replacements, including
+   when objective and constraints share nodes. */
 static void set_objective_and_constraints(problem *prob, expr *objective,
-                                          expr **constraints, int n_constraints)
+                                          expr **constraints, int n_constraints,
+                                          bool vectorize)
 {
     prob->objective = objective;
     expr_retain(objective);
@@ -46,10 +48,25 @@ static void set_objective_and_constraints(problem *prob, expr *objective,
             expr_retain(constraints[i]);
         }
     }
+
+    if (vectorize)
+    {
+        Timer timer;
+        clock_gettime(CLOCK_MONOTONIC, &timer.start);
+        prob->objective = vectorize_expr(objective);
+        prob->n_constraints = vectorize_exprs(prob->constraints, n_constraints, 0);
+        free_expr(objective);
+        for (int i = 0; i < n_constraints; i++)
+        {
+            free_expr(constraints[i]);
+        }
+        clock_gettime(CLOCK_MONOTONIC, &timer.end);
+        prob->stats.time_vectorize = GET_ELAPSED_SECONDS(timer);
+    }
 }
 
 problem *new_problem(expr *objective, expr **constraints, int n_constraints,
-                     bool verbose)
+                     bool verbose, bool vectorize)
 {
 #ifdef SP_TRACK_MEMORY
     /* Start the high-water mark at the current live count: allocations made
@@ -61,7 +78,10 @@ problem *new_problem(expr *objective, expr **constraints, int n_constraints,
     if (!prob) return NULL;
 
     prob->n_vars = objective->n_vars;
-    set_objective_and_constraints(prob, objective, constraints, n_constraints);
+
+    /* objective and constraints, re-vectorized if asked */
+    set_objective_and_constraints(prob, objective, constraints, n_constraints,
+                                  vectorize);
 
     /* allocation */
     prob->constraint_values =
@@ -236,6 +256,7 @@ static inline void print_end_message(const Diff_engine_stats *stats)
 #endif
 
     printf("\nTiming (seconds):\n");
+    printf("  Vectorization pass:                  %8.3f\n", stats->time_vectorize);
     printf("  Derivative structure (sparsity):     %8.3f\n",
            stats->time_init_derivatives);
     printf("  Jacobian evaluation:                 %8.3f\n",
@@ -249,9 +270,10 @@ static inline void print_end_message(const Diff_engine_stats *stats)
     printf("  Constraints evaluation:              %8.3f\n",
            stats->time_forward_constraints);
 
-    double total_time = stats->time_init_derivatives + stats->time_eval_jacobian +
-                        stats->time_eval_gradient + stats->time_eval_hessian +
-                        stats->time_forward_obj + stats->time_forward_constraints;
+    double total_time = stats->time_vectorize + stats->time_init_derivatives +
+                        stats->time_eval_jacobian + stats->time_eval_gradient +
+                        stats->time_eval_hessian + stats->time_forward_obj +
+                        stats->time_forward_constraints;
 
     printf("  ----------------------------------------------\n");
     printf("  Total differentiation time:          %8.3f\n", total_time);
