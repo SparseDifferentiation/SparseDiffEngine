@@ -45,6 +45,7 @@ expr *new_exp(expr *child)
 {
     expr *node = new_elementwise(child);
     node->forward_impl = forward;
+    node->unary_map = new_exp;
     node->local_jacobian = local_jacobian;
     node->local_wsum_hess = local_wsum_hess;
 

@@ -62,7 +62,7 @@ const char *profile_lasso(void)
     expr *c2 = new_add(new_neg(x), new_neg(t));
     expr *constraints[2] = {c1, c2};
 
-    problem *prob = new_problem(objective, constraints, 2, false);
+    problem *prob = new_problem(objective, constraints, 2, false, true);
     expr *param_nodes[1] = {lam};
     problem_register_params(prob, param_nodes, 1);
 

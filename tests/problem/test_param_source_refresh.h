@@ -47,7 +47,7 @@ const char *test_composite_source_left_matmul(void)
 
     expr *constraint = new_left_matmul_dense(coeff, x, 2, 2, NULL);
     expr *constraints[1] = {constraint};
-    problem *prob = new_problem(objective, constraints, 1, false);
+    problem *prob = new_problem(objective, constraints, 1, false, true);
 
     expr *param_nodes[1] = {p};
     problem_register_params(prob, param_nodes, 1);
@@ -120,7 +120,7 @@ const char *test_composite_source_quad_form(void)
     expr *Q_src = new_vector_mult(new_promote(g, 2, 2), S_const);
 
     expr *objective = new_quad_form_dense(x, 2, NULL, Q_src);
-    problem *prob = new_problem(objective, NULL, 0, false);
+    problem *prob = new_problem(objective, NULL, 0, false, true);
 
     expr *param_nodes[1] = {g};
     problem_register_params(prob, param_nodes, 1);
@@ -185,7 +185,7 @@ const char *test_composite_source_nested_gates(void)
 
     expr *constraint = new_left_matmul_dense(coeff, x, 2, 2, NULL);
     expr *constraints[1] = {constraint};
-    problem *prob = new_problem(objective, constraints, 1, false);
+    problem *prob = new_problem(objective, constraints, 1, false, true);
 
     expr *param_nodes[1] = {p};
     problem_register_params(prob, param_nodes, 1);
@@ -256,7 +256,7 @@ const char *test_composite_source_kron(void)
 
     expr *Z = new_left_kron(coeff, X, 2, 2, 2, 2, active, 4);
     expr *objective = new_sum(Z, -1);
-    problem *prob = new_problem(objective, NULL, 0, false);
+    problem *prob = new_problem(objective, NULL, 0, false, true);
 
     expr *param_nodes[1] = {p};
     problem_register_params(prob, param_nodes, 1);

@@ -121,7 +121,8 @@ static problem *build_root_problem(bool shared)
     expr *g_obj = shared ? g : new_exp(new_variable(3, 1, 0, 3));
     expr *g_dup = shared ? g : new_exp(new_variable(3, 1, 0, 3));
     expr *constraints[2] = {g, g_dup};
-    problem *prob = new_problem(new_sum(new_sin(g_obj), -1), constraints, 2, false);
+    problem *prob =
+        new_problem(new_sum(new_sin(g_obj), -1), constraints, 2, false, true);
     problem_init_derivatives(prob);
     return prob;
 }
