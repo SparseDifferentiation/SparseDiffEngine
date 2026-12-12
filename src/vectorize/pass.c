@@ -37,7 +37,7 @@ static expr **child_slot(expr *node, int i)
     return i == 0 ? &node->left : &node->right;
 }
 
-static uint64_t mix(uint64_t h, uint64_t x)
+static uint64_t hash_combine(uint64_t h, uint64_t x)
 {
     x *= 0x9E3779B97F4A7C15ull;
     x ^= x >> 29;
@@ -51,30 +51,34 @@ static uint64_t mix(uint64_t h, uint64_t x)
    in for one: two nodes built by the same constructor get the same id. */
 static uint64_t atom_id(const expr *node)
 {
-    uint64_t id = mix(0x243F6A8885A308D3ull, (uintptr_t) node->forward_impl);
-    id = mix(id, (uintptr_t) node->jacobian_init_impl);
-    return mix(id, (uintptr_t) node->local_jacobian);
+    uint64_t id =
+        hash_combine(0x243F6A8885A308D3ull, (uintptr_t) node->forward_impl);
+    id = hash_combine(id, (uintptr_t) node->jacobian_init_impl);
+    return hash_combine(id, (uintptr_t) node->local_jacobian);
 }
 
-/* Give node (whose children are numbered) its number and its Info:
+/* Give node (whose children are numbered) its number and its Node_info:
 
-   sig      hash of the subtree's structure: the atom, the shape and the
-            children's signatures, but no data (indices, constants). The
-            iterations of a loop therefore get equal signatures:
-                cos(x[3]), cos(x[7]), cos(y[2])    all equal
-                cos(x[3]), exp(x[3])               differ
-            It only proposes what to merge; vec_try_concat looks at the nodes
-            themselves before it merges them, so a collision costs nothing.
+   sig        hash of the subtree's structure: the atom, the shape and the
+              children's signatures, but no data (indices, constants). The
+              iterations of a loop therefore get equal signatures:
+                  cos(x[3]), cos(x[7]), cos(y[2])    all equal
+                  cos(x[3]), exp(x[3])               differ
+              It only proposes what to merge; vec_try_concat looks at the
+              nodes themselves before it merges them, so a collision costs
+              nothing.
 
-   sources  hash of the arrays that the subtree's index nodes read from. It
-            separates cos(x[i]) from cos(y[i]), which have the same sig, so
-            that each loop becomes a group of its own.
+   sources    hash of the arrays that the subtree's index nodes read from. It
+              separates cos(x[i]) from cos(y[i]), which have the same sig, so
+              that each loop becomes a group of its own.
 
-   parents  how many children slots point at the node (counted here, on the
-            children). An add with one parent is part of that parent's chain. */
+   n_parents  how many children slots point at the node (counted here, on
+              the children). An add with one parent is part of that parent's
+              chain. */
 static void record_node(Pass *p, expr *node)
 {
-    uint64_t sig = mix(mix(atom_id(node), (uint64_t) node->d1), (uint64_t) node->d2);
+    uint64_t sig = hash_combine(hash_combine(atom_id(node), (uint64_t) node->d1),
+                                (uint64_t) node->d2);
     uint64_t sources = 0;
     for (int i = 0, n_children = n_child_slots(node); i < n_children; i++)
     {
@@ -83,16 +87,16 @@ static void record_node(Pass *p, expr *node)
         {
             continue;
         }
-        Info *child_info = &p->info[child->pass_id];
-        sig = mix(sig, child_info->sig);
-        sources = mix(sources, child_info->sources);
-        child_info->parents++;
+        Node_info *child_info = &p->info[child->pass_id];
+        sig = hash_combine(sig, child_info->sig);
+        sources = hash_combine(sources, child_info->sources);
+        child_info->n_parents++;
     }
     if (expr_is_index(node))
     {
         sources = (uint64_t) node->left->pass_id; /* the array it reads from */
     }
-    Info *info = add_info(p, node);
+    Node_info *info = add_info(p, node);
     info->sig = sig;
     info->sources = sources;
     expr_retain(node); /* the pass's reference, dropped when it ends */
@@ -138,7 +142,7 @@ static void number_nodes(Pass *p, expr *root)
 }
 
 /* point a child slot at the child's replacement */
-static void rewire(Pass *p, expr **slot)
+static void redirect_to_replacement(Pass *p, expr **slot)
 {
     expr *old = *slot;
     if (old == NULL || p->info[old->pass_id].replacement == old)
@@ -150,18 +154,18 @@ static void rewire(Pass *p, expr **slot)
     free_expr(old); /* drops the slot's reference; the pass still holds old */
 }
 
-/* Replace every run of at least VECTORIZE_MIN_GROUP nodes of equal signature
+/* Replace every run of at least VECTORIZE_MIN_GROUP nodes of equal group
    by its concatenation (when `always` is false, only if a law applies). Returns the
    new length. */
-static int concat_runs(Pass *p, expr **nodes, const uint64_t *sig, int n,
+static int concat_runs(Pass *p, expr **nodes, const uint64_t *group, int n,
                        bool always)
 {
     int n_out = 0;
     for (int start = 0, end; start < n; start = end)
     {
-        /* [start, end): the run of nodes with the signature of nodes[start] */
+        /* [start, end): the run of nodes in the group of nodes[start] */
         end = start + 1;
-        while (end < n && sig[end] == sig[start])
+        while (end < n && group[end] == group[start])
         {
             end++;
         }
@@ -191,16 +195,31 @@ static int concat_runs(Pass *p, expr **nodes, const uint64_t *sig, int n,
 typedef struct
 {
     uint64_t sig, sources;
+    uint64_t group; /* set by group_terms */
     int pos;
     expr *node;
-} Term;
+} Chain_term;
 
 static int by_sig_sources_pos(const void *pa, const void *pb)
 {
-    const Term *a = (const Term *) pa, *b = (const Term *) pb;
+    const Chain_term *a = (const Chain_term *) pa, *b = (const Chain_term *) pb;
     if (a->sig != b->sig)
     {
         return a->sig < b->sig ? -1 : 1;
+    }
+    if (a->sources != b->sources)
+    {
+        return a->sources < b->sources ? -1 : 1;
+    }
+    return a->pos - b->pos;
+}
+
+static int by_group_sources_pos(const void *pa, const void *pb)
+{
+    const Chain_term *a = (const Chain_term *) pa, *b = (const Chain_term *) pb;
+    if (a->group != b->group)
+    {
+        return a->group < b->group ? -1 : 1;
     }
     if (a->sources != b->sources)
     {
@@ -226,31 +245,31 @@ static bool is_zero_constant(const expr *node)
 }
 
 /* The terms of the chain under head (its children that are not inner adds),
-   in source order, each rewired to its replacement. Constant zeros are left
+   in source order, each redirected to its replacement. Constant zeros are left
    out: they only matter if the chain is rewritten, and then they add nothing. */
-static Term *chain_terms(Pass *p, expr *head, int *n_terms)
+static Chain_term *collect_chain_terms(Pass *p, expr *head, int *n_terms)
 {
     expr ***stack = NULL;
-    Term *terms = NULL;
+    Chain_term *terms = NULL;
     int n_stack = 0, cap_stack = 0, n = 0, cap = 0;
     PUSH(stack, n_stack, cap_stack, &head->right);
     PUSH(stack, n_stack, cap_stack, &head->left);
     while (n_stack > 0)
     {
         expr **slot = stack[--n_stack];
-        Info info = p->info[(*slot)->pass_id];
+        Node_info info = p->info[(*slot)->pass_id];
         if (info.in_parent_chain)
         {
             PUSH(stack, n_stack, cap_stack, &(*slot)->right);
             PUSH(stack, n_stack, cap_stack, &(*slot)->left);
             continue;
         }
-        rewire(p, slot);
+        redirect_to_replacement(p, slot);
         if (is_zero_constant(*slot))
         {
             continue; /* the `total = 0` a loop starts from */
         }
-        terms = (Term *) grow(terms, n, &cap, sizeof(Term));
+        terms = (Chain_term *) grow(terms, n, &cap, sizeof(Chain_term));
         terms[n].sig = info.sig;
         terms[n].sources = info.sources;
         terms[n].pos = n;
@@ -261,13 +280,13 @@ static Term *chain_terms(Pass *p, expr *head, int *n_terms)
     return terms;
 }
 
-/* Sort the terms into groups and set sig to the group: the terms of one
+/* Sort the terms into groups and set each term's group: the terms of one
    signature that read the same arrays, if there are enough of them, and the
    signature's other terms together. A group is named by the position of its
    first term, which keeps the order of the sum independent of hash values. */
-static void group_terms(Term *terms, int n)
+static void group_terms(Chain_term *terms, int n)
 {
-    qsort(terms, n, sizeof(Term), by_sig_sources_pos);
+    qsort(terms, n, sizeof(Chain_term), by_sig_sources_pos);
     for (int sig_start = 0, sig_end; sig_start < n; sig_start = sig_end)
     {
         /* [sig_start, sig_end): the terms of one signature */
@@ -294,18 +313,19 @@ static void group_terms(Term *terms, int n)
             }
             for (int i = src_start; i < src_end; i++)
             {
-                terms[i].sig = own_group ? terms[src_start].pos : n;
+                terms[i].group =
+                    own_group ? (uint64_t) terms[src_start].pos : (uint64_t) n;
             }
         }
         for (int i = sig_start; i < sig_end; i++)
         {
-            if (terms[i].sig == (uint64_t) n)
+            if (terms[i].group == (uint64_t) n)
             {
-                terms[i].sig = (uint64_t) rest_pos;
+                terms[i].group = (uint64_t) rest_pos;
             }
         }
     }
-    qsort(terms, n, sizeof(Term), by_sig_sources_pos);
+    qsort(terms, n, sizeof(Chain_term), by_group_sources_pos);
 }
 
 /* A chain of adds: every large enough group of isomorphic terms becomes the
@@ -313,16 +333,16 @@ static void group_terms(Term *terms, int n)
 static expr *rewrite_chain(Pass *p, expr *head)
 {
     int n;
-    Term *terms = chain_terms(p, head, &n);
+    Chain_term *terms = collect_chain_terms(p, head, &n);
     group_terms(terms, n);
     expr **nodes = (expr **) sp_malloc(n * sizeof(expr *));
-    uint64_t *sig = (uint64_t *) sp_malloc(n * sizeof(uint64_t));
+    uint64_t *group = (uint64_t *) sp_malloc(n * sizeof(uint64_t));
     for (int i = 0; i < n; i++)
     {
         nodes[i] = terms[i].node;
-        sig[i] = terms[i].sig;
+        group[i] = terms[i].group;
     }
-    int n_out = concat_runs(p, nodes, sig, n, true);
+    int n_out = concat_runs(p, nodes, group, n, true);
     expr *sum = head;
     for (int i = 0; i < n_out && n_out < n; i++)
     {
@@ -337,12 +357,12 @@ static expr *rewrite_chain(Pass *p, expr *head)
         else if (k > 1)
         {
             /* the sum of the blocks, as a node of the blocks' shape */
-            z = new_sum(shaped(z, head->size, k), 1);
+            z = new_sum(as_shape(z, head->size, k), 1);
             z = new_reshape(z, head->d1, head->d2);
         }
         sum = i > 0 ? new_add(sum, z) : z;
     }
-    sp_free(sig);
+    sp_free(group);
     sp_free(nodes);
     sp_free(terms);
     return sum;
@@ -358,13 +378,13 @@ static expr *rewrite_hstack(Pass *p, expr *node)
     for (int i = 0; i < n; i++)
     {
         sig[i] = p->info[hs->args[i]->pass_id].sig;
-        rewire(p, &hs->args[i]);
+        redirect_to_replacement(p, &hs->args[i]);
         pieces[i] = hs->args[i];
     }
     int n_out = concat_runs(p, pieces, sig, n, false);
     for (int i = 0; i < n_out && n_out < n; i++)
     {
-        pieces[i] = shaped(pieces[i], node->d1, pieces[i]->size / node->d1);
+        pieces[i] = as_shape(pieces[i], node->d1, pieces[i]->size / node->d1);
     }
     expr *replacement = node;
     if (n_out == 1)
@@ -390,7 +410,7 @@ int vectorize_exprs(expr **roots, int n_roots, int n_separate)
     int n_original = p.n_info; /* the nodes under the roots */
     for (int i = 0; i < n_roots; i++)
     {
-        p.info[roots[i]->pass_id].parents++;
+        p.info[roots[i]->pass_id].n_parents++;
     }
     /* an add whose only parent is an add belongs to that parent's chain; a
        shared add starts its own chain */
@@ -399,10 +419,11 @@ int vectorize_exprs(expr **roots, int n_roots, int n_separate)
         expr *node = p.info[i].node;
         if (expr_is_add(node))
         {
-            Info *left = &p.info[node->left->pass_id];
-            Info *right = &p.info[node->right->pass_id];
-            left->in_parent_chain = expr_is_add(left->node) && left->parents == 1;
-            right->in_parent_chain = expr_is_add(right->node) && right->parents == 1;
+            Node_info *left = &p.info[node->left->pass_id];
+            Node_info *right = &p.info[node->right->pass_id];
+            left->in_parent_chain = expr_is_add(left->node) && left->n_parents == 1;
+            right->in_parent_chain =
+                expr_is_add(right->node) && right->n_parents == 1;
         }
     }
 
@@ -422,8 +443,8 @@ int vectorize_exprs(expr **roots, int n_roots, int n_separate)
         }
         else
         {
-            rewire(&p, &node->left);
-            rewire(&p, &node->right);
+            redirect_to_replacement(&p, &node->left);
+            redirect_to_replacement(&p, &node->right);
         }
         p.info[i].replacement =
             replacement; /* after the call: vec_concat moves p.info */

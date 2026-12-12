@@ -40,11 +40,11 @@ typedef struct
     expr *replacement; /* the node's replacement (itself until it is rewritten) */
     uint64_t sig;      /* structure of the subtree: equal for isomorphic nodes */
     uint64_t sources;  /* the nodes that the subtree's index nodes read from */
-    int parents;       /* references from other nodes' children, and from roots */
+    int n_parents;     /* references from other nodes' children, and from roots */
     int first_memo; /* 1 + index of the last concatenation built with this node first
                      */
     bool in_parent_chain; /* an add that is part of its only parent's chain */
-} Info;
+} Node_info;
 
 typedef struct
 {
@@ -52,13 +52,13 @@ typedef struct
     int k;
     expr *concat;
     int next; /* 1 + index of the next concatenation with the same first node */
-} Memo;
+} Concat_memo;
 
 typedef struct
 {
-    Info *info; /* 1-based: the nodes under the roots, then nodes of the pass */
+    Node_info *info; /* 1-based: the nodes under the roots, then nodes of the pass */
     int n_info, cap_info;
-    Memo *memo;
+    Concat_memo *memo;
     int n_memo, cap_memo;
     int depth; /* of the recursion in vec_concat */
 } Pass;
@@ -75,19 +75,20 @@ static inline void *grow(void *v, int n, int *cap, size_t size)
 }
 #define PUSH(v, n, cap, x) ((v) = grow(v, n, &(cap), sizeof *(v)), (v)[(n)++] = (x))
 
-/* give node the next number and a fresh Info */
-static inline Info *add_info(Pass *p, expr *node)
+/* give node the next number and a fresh Node_info */
+static inline Node_info *add_info(Pass *p, expr *node)
 {
-    p->info = (Info *) grow(p->info, p->n_info + 1, &p->cap_info, sizeof(Info));
+    p->info =
+        (Node_info *) grow(p->info, p->n_info + 1, &p->cap_info, sizeof(Node_info));
     node->pass_id = ++p->n_info;
-    Info *info = &p->info[p->n_info];
-    memset(info, 0, sizeof(Info));
+    Node_info *info = &p->info[p->n_info];
+    memset(info, 0, sizeof(Node_info));
     info->node = info->replacement = node;
     return info;
 }
 
 /* z, as a node of shape (d1, d2) */
-static inline expr *shaped(expr *z, int d1, int d2)
+static inline expr *as_shape(expr *z, int d1, int d2)
 {
     return z->d1 == d1 && z->d2 == d2 ? z : new_reshape(z, d1, d2);
 }

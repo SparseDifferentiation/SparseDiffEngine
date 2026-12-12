@@ -38,7 +38,7 @@ static expr *find_concat(Pass *p, expr **nodes, int k)
     int entry = p->info[nodes[0]->pass_id].first_memo;
     while (entry > 0)
     {
-        Memo *memo = &p->memo[entry - 1];
+        Concat_memo *memo = &p->memo[entry - 1];
         if (memo->k == k && memcmp(memo->nodes, nodes, k * sizeof(expr *)) == 0)
         {
             return memo->concat;
@@ -56,8 +56,9 @@ static void remember_concat(Pass *p, expr **nodes, int k, expr *z)
     {
         add_info(p, nodes[0]);
     }
-    Info *first = &p->info[nodes[0]->pass_id];
-    Memo memo = {(expr **) sp_malloc(k * sizeof(expr *)), k, z, first->first_memo};
+    Node_info *first = &p->info[nodes[0]->pass_id];
+    Concat_memo memo = {(expr **) sp_malloc(k * sizeof(expr *)), k, z,
+                        first->first_memo};
     memcpy(memo.nodes, nodes, k * sizeof(expr *));
     expr_retain(z);
     PUSH(p->memo, p->n_memo, p->cap_memo, memo);

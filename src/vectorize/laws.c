@@ -24,7 +24,7 @@
    end, picks the law for a group of nodes. A new kind of atom is supported by
    adding its law here. */
 
-static bool same_op(const expr *a, const expr *b)
+static bool same_atom_and_shape(const expr *a, const expr *b)
 {
     return a->forward_impl == b->forward_impl &&
            a->jacobian_init_impl == b->jacobian_init_impl &&
@@ -38,7 +38,7 @@ static bool same_shape(const expr *a, const expr *b)
 }
 /* Is z, a concatenation whose first node is c, the same scalar k times? An atom over
    such operands is computed once and repeated (loop invariants). */
-static bool repeats(const expr *z, const expr *c)
+static bool is_repeated_scalar(const expr *z, const expr *c)
 {
     if (expr_is_broadcast(z))
     {
@@ -105,18 +105,19 @@ static expr *concat_elementwise(Pass *p, expr **nodes, int k)
     {
         r = concat_children(p, nodes, k, true);
     }
-    if (repeats(l, first->left) && (!binary || repeats(r, first->right)) &&
+    if (is_repeated_scalar(l, first->left) &&
+        (!binary || is_repeated_scalar(r, first->right)) &&
         (expr_is_broadcast(l) || (binary && expr_is_broadcast(r))))
     {
         return new_broadcast(first, 1, k); /* constants alone stay one constant */
     }
     if (binary && (l->var_id == NOT_A_VARIABLE || r->var_id != NOT_A_VARIABLE))
     {
-        l = shaped(l, r->d1, r->d2); /* a bare variable keeps its shape */
+        l = as_shape(l, r->d1, r->d2); /* a bare variable keeps its shape */
     }
     else if (binary)
     {
-        r = shaped(r, l->d1, l->d2);
+        r = as_shape(r, l->d1, l->d2);
     }
     return first->new_same_atom(first, l, r);
 }
@@ -188,7 +189,7 @@ static expr *concat_index(expr **nodes, int k)
         for (int i = 0; i < n_pieces; i++)
         {
             pieces[i] =
-                shaped(pieces[i], nodes[0]->d1, pieces[i]->size / nodes[0]->d1);
+                as_shape(pieces[i], nodes[0]->d1, pieces[i]->size / nodes[0]->d1);
         }
         z = new_hstack(pieces, n_pieces, nodes[0]->n_vars);
     }
@@ -230,8 +231,8 @@ static expr *concat_sums(Pass *p, expr **nodes, int k)
             return NULL;
         }
     }
-    return new_sum(shaped(concat_children(p, nodes, k, false), first_child->size, k),
-                   0);
+    return new_sum(
+        as_shape(concat_children(p, nodes, k, false), first_child->size, k), 0);
 }
 
 /* Multiplications by constants: one, by the vector of the coefficients */
@@ -272,8 +273,8 @@ static expr *concat_const_mults(Pass *p, expr **nodes, int k)
     expr *z = concat_children(p, nodes, k, false);
     expr *coef = new_parameter(z->d1, z->d2, PARAM_FIXED, z->n_vars, values);
     sp_free(values);
-    if (expr_is_broadcast(z) && repeats(z, nodes[0]->left) &&
-        repeats(coef, ((scalar_mult_expr *) nodes[0])->param_source))
+    if (expr_is_broadcast(z) && is_repeated_scalar(z, nodes[0]->left) &&
+        is_repeated_scalar(coef, ((scalar_mult_expr *) nodes[0])->param_source))
     {
         free_expr(coef);
         return new_broadcast(nodes[0], 1, k);
@@ -285,11 +286,11 @@ static expr *concat_const_mults(Pass *p, expr **nodes, int k)
 expr *vec_try_concat(Pass *p, expr **nodes, int k)
 {
     expr *first = nodes[0];
-    bool all_one_node = true, all_same_op = true;
+    bool all_one_node = true, all_same_atom = true;
     for (int j = 1; j < k; j++)
     {
         all_one_node = all_one_node && nodes[j] == first;
-        all_same_op = all_same_op && same_op(nodes[j], first);
+        all_same_atom = all_same_atom && same_atom_and_shape(nodes[j], first);
     }
     if (all_one_node)
     {
@@ -299,7 +300,7 @@ expr *vec_try_concat(Pass *p, expr **nodes, int k)
         }
         return NULL;
     }
-    if (!all_same_op)
+    if (!all_same_atom)
     {
         return NULL;
     }
