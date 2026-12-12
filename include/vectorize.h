@@ -36,7 +36,7 @@
  *
  *     cos(x[0]) + ... + cos(x[n-1])  ->  sum(cos(x))
  *
- * Full sums and multiplications by constants have laws of their own; anything
+ * Full sums and multiplications by constants have rules of their own; anything
  * else is concatenated with an hstack.
  *
  * The pass has three steps (src/vectorize/pass.c). On the example above:
@@ -46,12 +46,12 @@
  *      n terms cos(x[i]) differ only in the index i, so they get one signature.
  *   2. Flatten the chain of adds into its n terms and group them: terms with
  *      the same signature that read the same array form a group.
- *   3. Replace each group by the sum of its concatenation. The law above
+ *   3. Replace each group by the sum of its concatenation. The rule above
  *      turns concat_i cos(x[i]) into cos(concat_i x[i]), and the n entries
  *      x[0], ..., x[n-1] of one array, in order, are the array: sum(cos(x)).
  *
  * The pass recognises an atom by its type (atom_types.h). Supporting a new kind of
- * atom means adding its law to src/vectorize/laws.c; the univariate atoms
+ * atom means adding its rule to src/vectorize/rules.c; the univariate atoms
  * built on new_elementwise need nothing.
  *
  * The pass must run before jacobian_init / wsum_hess_init. It changes the

@@ -21,7 +21,7 @@
 #include <stdlib.h>
 
 /* vec_concat: what is the same for every kind of node. Look up a concatenation built
-   before, try the laws (laws.c), fall back to an hstack, and remember the
+   before, try the rules (rules.c), fall back to an hstack, and remember the
    result. */
 
 /* vec_concat recurses down the terms; below this depth it hstacks what is left */

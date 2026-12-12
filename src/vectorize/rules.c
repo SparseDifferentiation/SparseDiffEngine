@@ -22,9 +22,9 @@
 #include "vectorize_internal.h"
 #include <stdlib.h>
 
-/* The laws: how k nodes of one kind become one node. vec_try_concat, at the
-   end, picks the law for a group of nodes. A new kind of atom is supported by
-   adding its law here. */
+/* The rules: how k nodes of one kind become one node. vec_try_concat, at the
+   end, picks the rule for a group of nodes. A new kind of atom is supported by
+   adding its rule here. */
 
 static bool same_atom_and_shape(const expr *a, const expr *b)
 {
@@ -119,7 +119,7 @@ static expr *rebuild(const expr *f, expr *left, expr *right)
     return copy;
 }
 
-/* The generic law: concat_j f(l_j, r_j) = f(concat_j l_j, concat_j r_j) */
+/* The generic rule: concat_j f(l_j, r_j) = f(concat_j l_j, concat_j r_j) */
 static expr *concat_elementwise(Pass *p, expr **nodes, int k)
 {
     expr *first = nodes[0];
@@ -298,10 +298,7 @@ static expr *concat_const_mults(Pass *p, expr **nodes, int k)
         }
         else
         {
-            for (int i = 0; i < n; i++)
-            {
-                values[j * n + i] = param->value[i];
-            }
+            memcpy(values + j * n, param->value, n * sizeof(double));
         }
     }
     expr *z = concat_children(p, nodes, k, false);
@@ -316,7 +313,7 @@ static expr *concat_const_mults(Pass *p, expr **nodes, int k)
     return new_vector_mult(coef, z);
 }
 
-/* the concatenation, or NULL when no law does better than an hstack of the nodes */
+/* the concatenation, or NULL when no rule does better than an hstack of the nodes */
 expr *vec_try_concat(Pass *p, expr **nodes, int k)
 {
     expr *first = nodes[0];

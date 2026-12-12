@@ -145,7 +145,7 @@ static void redirect_to_replacement(Pass *p, expr **slot)
 }
 
 /* Replace every run of at least VECTORIZE_MIN_GROUP nodes of equal group
-   by its concatenation (when `always` is false, only if a law applies). Returns the
+   by its concatenation (when `always` is false, only if a rule applies). Returns the
    new length. */
 static int concat_runs(Pass *p, expr **nodes, const uint64_t *group, int n,
                        bool always)

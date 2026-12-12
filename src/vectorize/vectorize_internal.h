@@ -19,7 +19,7 @@
 #define VECTORIZE_INTERNAL_H
 
 /* Shared by the two halves of the vectorization pass (see include/vectorize.h
-   for the design): concat.c and laws.c merge k nodes into one, pass.c decides
+   for the design): concat.c and rules.c merge k nodes into one, pass.c decides
    which nodes to merge. */
 
 #include "atoms/affine.h"
@@ -108,11 +108,11 @@ static inline expr *as_shape(expr *z, int d1, int d2)
    ------------------------------------------------------------------------ */
 
 /* Each concatenation is built once and remembered, so asking again returns the same
-   node. Falls back to an hstack of the nodes when no law applies. */
+   node. Falls back to an hstack of the nodes when no rule applies. */
 expr *vec_concat(Pass *p, expr **nodes, int k);
 
-/* concatenate by one of the laws (laws.c), or NULL when no law does better than an
-   hstack of the nodes */
+/* concatenate by one of the rules (rules.c), or NULL when no rule does better than
+   an hstack of the nodes */
 expr *vec_try_concat(Pass *p, expr **nodes, int k);
 
 #endif /* VECTORIZE_INTERNAL_H */
