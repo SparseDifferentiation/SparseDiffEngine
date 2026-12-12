@@ -163,6 +163,7 @@ expr *new_hstack(expr **args, int n_args, int n_vars)
     init_expr(node, args[0]->d1, d2, n_vars, forward, jacobian_init_impl,
               eval_jacobian_impl, is_affine, wsum_hess_init_impl, wsum_hess_eval,
               free_type_data);
+    node->type = ATOM_HSTACK;
 
     node->set_needs_refresh_children = set_needs_refresh_children;
 

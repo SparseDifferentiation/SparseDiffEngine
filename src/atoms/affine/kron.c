@@ -204,6 +204,7 @@ static kron_expr *new_kron_common(expr *param_node, expr *child, int p, int q, i
     init_expr(node, p * r, q * s, child->n_vars, forward, jacobian_init_impl,
               eval_jacobian_impl, is_affine, wsum_hess_init_impl,
               eval_wsum_hess_impl, free_type_data);
+    node->type = ATOM_KRON;
     node->left = child;
     expr_retain(child);
 

@@ -135,6 +135,7 @@ expr *new_scalar_mult(expr *param_node, expr *child)
     init_expr(node, child->d1, child->d2, child->n_vars, forward, jacobian_init_impl,
               eval_jacobian_impl, is_affine, wsum_hess_init_impl,
               eval_wsum_hess_impl, free_type_data);
+    node->type = ATOM_SCALAR_MULT;
     node->left = child;
     expr_retain(child);
 

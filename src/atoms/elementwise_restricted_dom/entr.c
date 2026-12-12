@@ -52,6 +52,7 @@ expr *new_entr(expr *child)
 {
     expr *node = new_elementwise(child);
     if (!node) return NULL;
+    node->type = ATOM_ENTR;
     node->forward_impl = forward;
     node->local_jacobian = local_jacobian;
     node->local_wsum_hess = local_wsum_hess;

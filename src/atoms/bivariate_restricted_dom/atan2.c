@@ -216,6 +216,7 @@ expr *new_atan2(expr *y, expr *x)
     init_expr(node, y->d1, y->d2, y->n_vars, forward, jacobian_init_impl,
               eval_jacobian_impl, is_affine, wsum_hess_init_impl,
               eval_wsum_hess_impl, NULL);
+    node->type = ATOM_ATAN2;
     node->left = y;
     node->right = x;
     expr_retain(y);

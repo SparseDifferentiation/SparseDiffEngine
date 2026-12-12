@@ -51,6 +51,7 @@ expr *new_log(expr *child)
 {
     expr *node = new_elementwise(child);
     if (!node) return NULL;
+    node->type = ATOM_LOG;
     node->forward_impl = forward;
     node->local_jacobian = local_jacobian;
     node->local_wsum_hess = local_wsum_hess;

@@ -18,6 +18,7 @@
 #ifndef EXPR_H
 #define EXPR_H
 
+#include "atom_types.h"
 #include "sparsediff_linalg/CSC_matrix.h"
 #include "sparsediff_linalg/CSR_matrix.h"
 #include "sparsediff_linalg/matrix.h"
@@ -78,6 +79,7 @@ typedef struct expr
     //                         general quantities
     // ------------------------------------------------------------------------
     int d1, d2, size, n_vars, refcount, var_id;
+    atom_type type;
     struct expr *left;
     struct expr *right;
 
@@ -109,9 +111,6 @@ typedef struct expr
     Expr_Work *work;
     bool has_params;              /* subtree has an updatable parameter */
     bool needs_parameter_refresh; /* cached parameter data is stale */
-
-    // name of node just for debugging - should be removed later
-    char name[32];
 
 } expr;
 
