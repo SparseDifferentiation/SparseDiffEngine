@@ -91,7 +91,7 @@ expr *new_promote(expr *child, int d1, int d2)
     init_expr(node, d1, d2, child->n_vars, forward, jacobian_init_impl,
               eval_jacobian_impl, is_affine, wsum_hess_init_impl,
               eval_wsum_hess_impl, NULL);
-    node->kind = ATOM_PROMOTE;
+    node->type = ATOM_PROMOTE;
     node->left = child;
     expr_retain(child);
 

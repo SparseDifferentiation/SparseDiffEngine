@@ -18,6 +18,7 @@
 #ifndef EXPR_H
 #define EXPR_H
 
+#include "atom_types.h"
 #include "sparsediff_linalg/CSC_matrix.h"
 #include "sparsediff_linalg/CSR_matrix.h"
 #include "sparsediff_linalg/matrix.h"
@@ -49,60 +50,6 @@ typedef enum
     NON_AFFINE
 } affinity;
 
-/* Which atom a node is. Set by the atom's constructor; ATOM_UNKNOWN must be 0
-   (nodes are calloc'ed). Constructors that differ only in an attribute share
-   a kind (e.g. new_sum for every axis). */
-typedef enum
-{
-    ATOM_UNKNOWN = 0,
-    /* affine */
-    ATOM_ADD,
-    ATOM_BROADCAST,
-    ATOM_CONVOLVE,
-    ATOM_DIAG_VEC,
-    ATOM_HSTACK,
-    ATOM_INDEX,
-    ATOM_KRON,
-    ATOM_LEFT_MATMUL,
-    ATOM_NEG,
-    ATOM_PARAMETER,
-    ATOM_PROMOTE,
-    ATOM_RESHAPE,
-    ATOM_SCALAR_MULT,
-    ATOM_SUM,
-    ATOM_TRACE,
-    ATOM_TRANSPOSE,
-    ATOM_VARIABLE,
-    ATOM_VECTOR_MULT,
-    /* elementwise */
-    ATOM_ASINH,
-    ATOM_ATAN,
-    ATOM_ATANH,
-    ATOM_COS,
-    ATOM_ENTR,
-    ATOM_EXP,
-    ATOM_LOG,
-    ATOM_LOGISTIC,
-    ATOM_NORMAL_CDF,
-    ATOM_POWER,
-    ATOM_SIN,
-    ATOM_SINH,
-    ATOM_TAN,
-    ATOM_TANH,
-    ATOM_XEXP,
-    /* bivariate */
-    ATOM_ATAN2,
-    ATOM_MATMUL,
-    ATOM_MULTIPLY,
-    ATOM_QUAD_OVER_LIN,
-    ATOM_REL_ENTR,
-    /* other */
-    ATOM_PROD,
-    ATOM_PROD_AXIS_ONE,
-    ATOM_PROD_AXIS_ZERO,
-    ATOM_QUAD_FORM
-} atom_kind;
-
 /* derivative workspace */
 typedef struct
 {
@@ -132,7 +79,7 @@ typedef struct expr
     //                         general quantities
     // ------------------------------------------------------------------------
     int d1, d2, size, n_vars, refcount, var_id;
-    atom_kind kind;
+    atom_type type;
     struct expr *left;
     struct expr *right;
 

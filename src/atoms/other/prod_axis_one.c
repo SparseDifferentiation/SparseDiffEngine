@@ -405,7 +405,7 @@ expr *new_prod_axis_one(expr *child)
     init_expr(node, 1, child->d1, child->n_vars, forward, jacobian_init_impl,
               eval_jacobian_impl, is_affine, wsum_hess_init_impl,
               eval_wsum_hess_impl, free_type_data);
-    node->kind = ATOM_PROD_AXIS_ONE;
+    node->type = ATOM_PROD_AXIS_ONE;
 
     /* allocate arrays to store per-row statistics */
     pnode->num_of_zeros = (int *) sp_calloc(child->d1, sizeof(int));

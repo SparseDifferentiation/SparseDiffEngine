@@ -211,7 +211,7 @@ expr *new_left_matmul(expr *param_node, expr *u, const CSR_matrix *A)
     init_expr(node, d1, d2, u->n_vars, forward, jacobian_init_impl,
               eval_jacobian_impl, is_affine, wsum_hess_init_impl,
               eval_wsum_hess_impl, free_type_data);
-    node->kind = ATOM_LEFT_MATMUL;
+    node->type = ATOM_LEFT_MATMUL;
     node->left = u;
     expr_retain(u);
 
@@ -246,7 +246,7 @@ expr *new_left_matmul_dense(expr *param_node, expr *u, int m, int n,
     init_expr(node, d1, d2, u->n_vars, forward, jacobian_init_impl,
               eval_jacobian_impl, is_affine, wsum_hess_init_impl,
               eval_wsum_hess_impl, free_type_data);
-    node->kind = ATOM_LEFT_MATMUL;
+    node->type = ATOM_LEFT_MATMUL;
     node->left = u;
     expr_retain(u);
 

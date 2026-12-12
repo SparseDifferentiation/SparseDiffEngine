@@ -192,7 +192,7 @@ expr *new_sum(expr *child, int axis)
     init_expr(node, 1, d2, child->n_vars, forward, jacobian_init_impl,
               eval_jacobian_impl, is_affine, wsum_hess_init_impl,
               eval_wsum_hess_impl, NULL);
-    node->kind = ATOM_SUM;
+    node->type = ATOM_SUM;
     node->left = child;
     expr_retain(child);
 

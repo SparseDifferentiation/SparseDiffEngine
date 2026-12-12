@@ -91,7 +91,7 @@ expr *new_add(expr *left, expr *right)
     init_expr(node, left->d1, left->d2, left->n_vars, forward, jacobian_init_impl,
               eval_jacobian_impl, is_affine, wsum_hess_init_impl,
               eval_wsum_hess_impl, NULL);
-    node->kind = ATOM_ADD;
+    node->type = ATOM_ADD;
     node->left = left;
     node->right = right;
     expr_retain(left);

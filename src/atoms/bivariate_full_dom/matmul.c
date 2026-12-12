@@ -513,7 +513,7 @@ expr *new_matmul(expr *x, expr *y)
                   eval_wsum_hess_chain_rule, free_matmul_data);
     }
 
-    node->kind = ATOM_MATMUL;
+    node->type = ATOM_MATMUL;
 
     /* Set children */
     node->left = x;
