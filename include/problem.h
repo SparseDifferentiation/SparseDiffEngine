@@ -72,9 +72,11 @@ typedef struct problem
     bool verbose;
 } problem;
 
-/* Retains objective and constraints (shared ownership with caller) */
+/* Retains objective and constraints (shared ownership with caller).
+   `vectorize` is a placeholder for the vectorization pass, which is not in
+   yet: its value is ignored. */
 problem *new_problem(expr *objective, expr **constraints, int n_constraints,
-                     bool verbose);
+                     bool verbose, bool vectorize);
 void problem_init_jacobian(problem *prob);
 void problem_init_hessian(problem *prob);
 void problem_init_derivatives(problem *prob);

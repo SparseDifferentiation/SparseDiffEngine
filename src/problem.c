@@ -64,7 +64,7 @@ static void set_objective_and_constraints(problem *prob, expr *objective,
 }
 
 problem *new_problem(expr *objective, expr **constraints, int n_constraints,
-                     bool verbose)
+                     bool verbose, bool vectorize)
 {
 #ifdef SP_TRACK_MEMORY
     /* Start the high-water mark at the current live count: allocations made
@@ -77,7 +77,7 @@ problem *new_problem(expr *objective, expr **constraints, int n_constraints,
 
     prob->n_vars = objective->n_vars;
     set_objective_and_constraints(prob, objective, constraints, n_constraints,
-                                  false);
+                                  vectorize);
 
     /* allocation */
     prob->constraint_values =
