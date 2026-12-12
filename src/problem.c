@@ -26,25 +26,40 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Store the objective and constraints in the problem, which holds one
-   reference on each. */
-static void set_objective_and_constraints(problem *prob, expr *objective,
-                                          expr **constraints, int n_constraints)
+/* Store the roots in the problem as they are; the problem takes one reference
+   on each. */
+static inline void store_roots(problem *prob, expr *objective, expr **constraints,
+                               int n_constraints)
 {
     prob->objective = objective;
     expr_retain(objective);
 
-    prob->total_constraint_size = 0;
     prob->n_constraints = n_constraints;
     if (n_constraints > 0)
     {
         prob->constraints = (expr **) sp_malloc(n_constraints * sizeof(expr *));
+        memcpy(prob->constraints, constraints, n_constraints * sizeof(expr *));
         for (int i = 0; i < n_constraints; i++)
         {
-            prob->constraints[i] = constraints[i];
-            prob->total_constraint_size += constraints[i]->size;
             expr_retain(constraints[i]);
         }
+    }
+}
+
+/* Store the objective and constraints in the problem, which holds one
+   reference on each. `vectorize` is a placeholder for the vectorization pass,
+   which is not in yet: the roots are stored as given whatever its value. */
+static void set_objective_and_constraints(problem *prob, expr *objective,
+                                          expr **constraints, int n_constraints,
+                                          bool vectorize)
+{
+    (void) vectorize;
+    store_roots(prob, objective, constraints, n_constraints);
+
+    prob->total_constraint_size = 0;
+    for (int i = 0; i < prob->n_constraints; i++)
+    {
+        prob->total_constraint_size += prob->constraints[i]->size;
     }
 }
 
@@ -61,7 +76,8 @@ problem *new_problem(expr *objective, expr **constraints, int n_constraints,
     if (!prob) return NULL;
 
     prob->n_vars = objective->n_vars;
-    set_objective_and_constraints(prob, objective, constraints, n_constraints);
+    set_objective_and_constraints(prob, objective, constraints, n_constraints,
+                                  false);
 
     /* allocation */
     prob->constraint_values =
