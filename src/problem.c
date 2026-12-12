@@ -131,8 +131,6 @@ problem *new_problem(expr *objective, expr **constraints, int n_constraints,
     if (!prob) return NULL;
 
     prob->n_vars = objective->n_vars;
-
-    /* objective and constraints, re-vectorized if asked */
     set_objective_and_constraints(prob, objective, constraints, n_constraints,
                                   vectorize);
 
