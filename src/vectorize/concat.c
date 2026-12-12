@@ -20,20 +20,20 @@
 #include "vectorize_internal.h"
 #include <stdlib.h>
 
-/* vec_zip: what is the same for every kind of node. Look up a zip built
+/* vec_concat: what is the same for every kind of node. Look up a concatenation built
    before, try the laws (laws.c), fall back to an hstack, and remember the
    result. */
 
-/* zip recurses down the terms; below this depth it concatenates what is left */
-#define MAX_ZIP_DEPTH 1000
+/* vec_concat recurses down the terms; below this depth it hstacks what is left */
+#define MAX_CONCAT_DEPTH 1000
 
-/* The zip of these k nodes, if it was built before. The zips are remembered
+/* The concatenation of these k nodes, if it was built before. They are remembered
    in a list under their first node. */
-static expr *find_zip(Pass *p, expr **nodes, int k)
+static expr *find_concat(Pass *p, expr **nodes, int k)
 {
     if (nodes[0]->pass_id == 0)
     {
-        return NULL; /* a node the pass created, not yet in a zip */
+        return NULL; /* a node the pass created, not yet in a concatenation */
     }
     int entry = p->info[nodes[0]->pass_id].first_memo;
     while (entry > 0)
@@ -41,15 +41,16 @@ static expr *find_zip(Pass *p, expr **nodes, int k)
         Memo *memo = &p->memo[entry - 1];
         if (memo->k == k && memcmp(memo->nodes, nodes, k * sizeof(expr *)) == 0)
         {
-            return memo->zip;
+            return memo->concat;
         }
         entry = memo->next;
     }
     return NULL;
 }
 
-/* Remember z as the zip of these k nodes; the pass holds a reference to it */
-static void remember_zip(Pass *p, expr **nodes, int k, expr *z)
+/* Remember z as the concatenation of these k nodes; the pass holds a reference to it
+ */
+static void remember_concat(Pass *p, expr **nodes, int k, expr *z)
 {
     if (nodes[0]->pass_id == 0)
     {
@@ -63,29 +64,29 @@ static void remember_zip(Pass *p, expr **nodes, int k, expr *z)
     first->first_memo = p->n_memo;
 }
 
-/* Each zip is built once, so shared subexpressions stay shared and the work
-   follows the DAG, not its expansion */
-expr *vec_zip(Pass *p, expr **nodes, int k)
+/* Each concatenation is built once, so shared subexpressions stay shared and the
+   work follows the DAG, not its expansion */
+expr *vec_concat(Pass *p, expr **nodes, int k)
 {
     if (k == 1)
     {
         return nodes[0];
     }
-    expr *z = find_zip(p, nodes, k);
+    expr *z = find_concat(p, nodes, k);
     if (z != NULL)
     {
         return z;
     }
     p->depth++;
-    if (p->depth <= MAX_ZIP_DEPTH)
+    if (p->depth <= MAX_CONCAT_DEPTH)
     {
-        z = vec_try_zip(p, nodes, k);
+        z = vec_try_concat(p, nodes, k);
     }
     p->depth--;
     if (z == NULL)
     {
         z = new_hstack(nodes, k, nodes[0]->n_vars);
     }
-    remember_zip(p, nodes, k, z);
+    remember_concat(p, nodes, k, z);
     return z;
 }

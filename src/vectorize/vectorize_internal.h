@@ -19,7 +19,7 @@
 #define VECTORIZE_INTERNAL_H
 
 /* Shared by the two halves of the vectorization pass (see include/vectorize.h
-   for the design): zip.c and laws.c merge k nodes into one, pass.c decides
+   for the design): concat.c and laws.c merge k nodes into one, pass.c decides
    which nodes to merge. */
 
 #include "atoms/affine.h"
@@ -32,16 +32,17 @@
 /* ------------------------------------------------------------------------
    The pass state: info[node->pass_id] for every node under the roots,
    numbered children first. The pass holds a reference to these nodes, to
-   their replacements and to every zip, so nothing is freed while it runs.
+   their replacements and to every concatenation, so nothing is freed while it runs.
    ------------------------------------------------------------------------ */
 typedef struct
 {
     expr *node;
-    expr *replacement;    /* the node's replacement (itself until it is rewritten) */
-    uint64_t sig;         /* structure of the subtree: equal for isomorphic nodes */
-    uint64_t sources;     /* the nodes that the subtree's index nodes read from */
-    int parents;          /* references from other nodes' children, and from roots */
-    int first_memo;       /* 1 + index of the last zip built with this node first */
+    expr *replacement; /* the node's replacement (itself until it is rewritten) */
+    uint64_t sig;      /* structure of the subtree: equal for isomorphic nodes */
+    uint64_t sources;  /* the nodes that the subtree's index nodes read from */
+    int parents;       /* references from other nodes' children, and from roots */
+    int first_memo; /* 1 + index of the last concatenation built with this node first
+                     */
     bool in_parent_chain; /* an add that is part of its only parent's chain */
 } Info;
 
@@ -49,8 +50,8 @@ typedef struct
 {
     expr **nodes; /* a copy of the k nodes */
     int k;
-    expr *zip;
-    int next; /* 1 + index of the next zip with the same first node */
+    expr *concat;
+    int next; /* 1 + index of the next concatenation with the same first node */
 } Memo;
 
 typedef struct
@@ -59,7 +60,7 @@ typedef struct
     int n_info, cap_info;
     Memo *memo;
     int n_memo, cap_memo;
-    int depth; /* of the recursion in zip */
+    int depth; /* of the recursion in vec_concat */
 } Pass;
 
 /* room for element n of the array v */
@@ -92,16 +93,17 @@ static inline expr *shaped(expr *z, int d1, int d2)
 }
 
 /* ------------------------------------------------------------------------
-   zip (zip.c): one node whose flat value is the concatenation of k nodes of
-   equal shape. Only the flat (column-major) layout of the result is defined.
+   Concatenation (concat.c): one node whose flat value is the concatenation of k
+   nodes of equal shape. Only the flat (column-major) layout of the result is
+   defined.
    ------------------------------------------------------------------------ */
 
-/* Each zip is built once and remembered, so asking again returns the same
+/* Each concatenation is built once and remembered, so asking again returns the same
    node. Falls back to an hstack of the nodes when no law applies. */
-expr *vec_zip(Pass *p, expr **nodes, int k);
+expr *vec_concat(Pass *p, expr **nodes, int k);
 
-/* zip by one of the laws (laws.c), or NULL when no law does better than an
+/* concatenate by one of the laws (laws.c), or NULL when no law does better than an
    hstack of the nodes */
-expr *vec_try_zip(Pass *p, expr **nodes, int k);
+expr *vec_try_concat(Pass *p, expr **nodes, int k);
 
 #endif /* VECTORIZE_INTERNAL_H */

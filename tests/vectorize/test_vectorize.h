@@ -123,6 +123,34 @@ const char *test_vectorize_sum_cos(void)
     return 0;
 }
 
+/* total = 0; total += exp(x_i): the zero is dropped, sum(exp(x)) remains */
+const char *test_vectorize_zero_start(void)
+{
+    int n = 9, ok;
+    double u[9];
+    vt_fill_u(u, n);
+    expr *x = new_variable(n, 1, 0, n);
+    expr_retain(x); /* used by two trees below */
+    expr *acc = vt_cst(0.0, n);
+    for (int i = 0; i < n; i++)
+    {
+        acc = new_add(acc, new_exp(vt_idx(x, i)));
+    }
+    expr *v = vt_check(acc, u, &ok);
+    mu_assert("zero start numeric", ok);
+    mu_assert("the zero is gone: the root is the sum", expr_is_sum(v));
+    mu_assert("exp over the bare variable", v->left->left == x);
+    free_expr(v);
+
+    /* a zero in a chain that is not rewritten stays where it is */
+    expr *small = new_add(vt_cst(0.0, n), new_exp(vt_idx(x, 0)));
+    v = vt_vectorize(small);
+    mu_assert("short chain is unchanged", v == small);
+    free_expr(v);
+    free_expr(x);
+    return 0;
+}
+
 /* sum_i (x_i - b_i)^2: constants merge, shapes (n,1) vs (1,n) are aligned */
 const char *test_vectorize_least_squares(void)
 {
@@ -337,7 +365,7 @@ const char *test_vectorize_updatable_params_preserved(void)
     return 0;
 }
 
-/* hstack of scalar index nodes collapses; partial runs are zipped in place */
+/* hstack of scalar index nodes collapses; partial runs are concatenated in place */
 const char *test_vectorize_hstack_args(void)
 {
     int n = 8, ok;
@@ -398,7 +426,8 @@ const char *test_vectorize_nested_double_loop(void)
     return 0;
 }
 
-/* sum over inner products: sum_i (sum_j A_ij x_j - b_i)^2 zips the inner sums */
+/* sum over inner products: sum_i (sum_j A_ij x_j - b_i)^2 concatenates the inner
+ * sums */
 const char *test_vectorize_inner_products(void)
 {
     int n = 8, m = 8, ok;
@@ -702,7 +731,7 @@ const char *test_vectorize_coupled_recurrence(void)
     return 0;
 }
 
-/* terms nested deeper than zip recurses (MAX_ZIP_DEPTH in zip.c, 1000):
+/* terms nested deeper than vec_concat recurses (MAX_CONCAT_DEPTH in concat.c, 1000):
    the top of each term is vectorized and the rest is concatenated. Not much
    deeper, since the engine's own recursion needs about 4 kB of stack per level
    under AddressSanitizer. */
@@ -814,9 +843,9 @@ const char *test_vectorize_roots_under_a_replaced_node(void)
 }
 
 /* two chains that both start with d_0 and continue with different d_i, where
-   d_i = f(f(...f(x_i))) and f(c) = exp(c + c): zips of two different lists
+   d_i = f(f(...f(x_i))) and f(c) = exp(c + c): concatenations of two different lists
    start with the same node at every level, and both have to be remembered */
-const char *test_vectorize_two_zips_one_leader(void)
+const char *test_vectorize_two_concats_one_leader(void)
 {
     int n = 15, depth = 60;
     expr *x = new_variable(n, 1, 0, n);

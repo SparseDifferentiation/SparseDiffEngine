@@ -47,10 +47,63 @@ static uint64_t mix(uint64_t h, uint64_t x)
     return h;
 }
 
-/* Number the nodes under root, children first, without recursion (a chain
-   can be 1e5 deep). The signature covers atoms and shapes but no data, so the
-   iterations of a loop get equal signatures; it is only a hint, zip checks
-   what it merges. */
+/* There is no atom tag on expr, so the functions a constructor installs stand
+   in for one: two nodes built by the same constructor get the same id. */
+static uint64_t atom_id(const expr *node)
+{
+    uint64_t id = mix(0x243F6A8885A308D3ull, (uintptr_t) node->forward_impl);
+    id = mix(id, (uintptr_t) node->jacobian_init_impl);
+    return mix(id, (uintptr_t) node->local_jacobian);
+}
+
+/* Give node (whose children are numbered) its number and its Info:
+
+   sig      hash of the subtree's structure: the atom, the shape and the
+            children's signatures, but no data (indices, constants). The
+            iterations of a loop therefore get equal signatures:
+                cos(x[3]), cos(x[7]), cos(y[2])    all equal
+                cos(x[3]), exp(x[3])               differ
+            It only proposes what to merge; vec_try_concat looks at the nodes
+            themselves before it merges them, so a collision costs nothing.
+
+   sources  hash of the arrays that the subtree's index nodes read from. It
+            separates cos(x[i]) from cos(y[i]), which have the same sig, so
+            that each loop becomes a group of its own.
+
+   parents  how many children slots point at the node (counted here, on the
+            children). An add with one parent is part of that parent's chain. */
+static void record_node(Pass *p, expr *node)
+{
+    uint64_t sig = mix(mix(atom_id(node), (uint64_t) node->d1), (uint64_t) node->d2);
+    uint64_t sources = 0;
+    for (int i = 0, n_children = n_child_slots(node); i < n_children; i++)
+    {
+        expr *child = *child_slot(node, i);
+        if (child == NULL)
+        {
+            continue;
+        }
+        Info *child_info = &p->info[child->pass_id];
+        sig = mix(sig, child_info->sig);
+        sources = mix(sources, child_info->sources);
+        child_info->parents++;
+    }
+    if (expr_is_index(node))
+    {
+        sources = (uint64_t) node->left->pass_id; /* the array it reads from */
+    }
+    Info *info = add_info(p, node);
+    info->sig = sig;
+    info->sources = sources;
+    expr_retain(node); /* the pass's reference, dropped when it ends */
+}
+
+/* Record the nodes under root that are not recorded yet, children first. This
+   is a depth-first walk with its own stack in place of recursion, because a
+   chain of adds can be 1e5 deep. node->pass_id says how far a node is:
+       0    not seen
+      -1    on the stack, waiting for its children
+      > 0   recorded (its number) */
 static void number_nodes(Pass *p, expr *root)
 {
     expr **stack = NULL;
@@ -61,7 +114,8 @@ static void number_nodes(Pass *p, expr *root)
         expr *node = stack[n - 1];
         if (node->pass_id == 0)
         {
-            node->pass_id = -1; /* entered: the children are numbered first */
+            /* first visit: leave it on the stack and put its children above */
+            node->pass_id = -1;
             for (int i = 0, n_children = n_child_slots(node); i < n_children; i++)
             {
                 expr *child = *child_slot(node, i);
@@ -72,36 +126,13 @@ static void number_nodes(Pass *p, expr *root)
             }
             continue;
         }
+        /* second visit: everything above it is done, so its children are */
         n--;
-        if (node->pass_id > 0)
+        if (node->pass_id == -1)
         {
-            continue; /* numbered through another parent */
+            record_node(p, node);
         }
-
-        uint64_t sig = mix(0x243F6A8885A308D3ull, (uintptr_t) node->forward_impl);
-        sig = mix(sig, (uintptr_t) node->jacobian_init_impl);
-        sig = mix(sig, (uintptr_t) node->local_jacobian);
-        sig = mix(mix(sig, (uint64_t) node->d1), (uint64_t) node->d2);
-        uint64_t sources = 0;
-        for (int i = 0, n_children = n_child_slots(node); i < n_children; i++)
-        {
-            expr *child = *child_slot(node, i);
-            if (child == NULL)
-            {
-                continue;
-            }
-            sig = mix(sig, p->info[child->pass_id].sig);
-            sources = mix(sources, p->info[child->pass_id].sources);
-            p->info[child->pass_id].parents++;
-        }
-        if (expr_is_index(node))
-        {
-            sources = (uint64_t) node->left->pass_id;
-        }
-        Info *info = add_info(p, node);
-        info->sig = sig;
-        info->sources = sources;
-        expr_retain(node);
+        /* else it was pushed by two parents and recorded at the first pop */
     }
     sp_free(stack);
 }
@@ -120,9 +151,10 @@ static void rewire(Pass *p, expr **slot)
 }
 
 /* Replace every run of at least VECTORIZE_MIN_GROUP nodes of equal signature
-   by its zip (when `always` is false, only if a law applies). Returns the new
-   length. */
-static int zip_runs(Pass *p, expr **nodes, const uint64_t *sig, int n, bool always)
+   by its concatenation (when `always` is false, only if a law applies). Returns the
+   new length. */
+static int concat_runs(Pass *p, expr **nodes, const uint64_t *sig, int n,
+                       bool always)
 {
     int n_out = 0;
     for (int start = 0, end; start < n; start = end)
@@ -137,11 +169,11 @@ static int zip_runs(Pass *p, expr **nodes, const uint64_t *sig, int n, bool alwa
         expr *z = NULL;
         if (k >= VECTORIZE_MIN_GROUP && always)
         {
-            z = vec_zip(p, nodes + start, k);
+            z = vec_concat(p, nodes + start, k);
         }
         else if (k >= VECTORIZE_MIN_GROUP)
         {
-            z = vec_try_zip(p, nodes + start, k);
+            z = vec_try_concat(p, nodes + start, k);
         }
         if (z != NULL)
         {
@@ -177,8 +209,25 @@ static int by_sig_sources_pos(const void *pa, const void *pb)
     return a->pos - b->pos;
 }
 
+static bool is_zero_constant(const expr *node)
+{
+    if (!expr_is_fixed_parameter(node))
+    {
+        return false;
+    }
+    for (int i = 0; i < node->size; i++)
+    {
+        if (node->value[i] != 0.0)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 /* The terms of the chain under head (its children that are not inner adds),
-   in source order, each rewired to its replacement */
+   in source order, each rewired to its replacement. Constant zeros are left
+   out: they only matter if the chain is rewritten, and then they add nothing. */
 static Term *chain_terms(Pass *p, expr *head, int *n_terms)
 {
     expr ***stack = NULL;
@@ -197,6 +246,10 @@ static Term *chain_terms(Pass *p, expr *head, int *n_terms)
             continue;
         }
         rewire(p, slot);
+        if (is_zero_constant(*slot))
+        {
+            continue; /* the `total = 0` a loop starts from */
+        }
         terms = (Term *) grow(terms, n, &cap, sizeof(Term));
         terms[n].sig = info.sig;
         terms[n].sources = info.sources;
@@ -256,7 +309,7 @@ static void group_terms(Term *terms, int n)
 }
 
 /* A chain of adds: every large enough group of isomorphic terms becomes the
-   sum of its zip. Returns head when there is no such group. */
+   sum of its concatenation. Returns head when there is no such group. */
 static expr *rewrite_chain(Pass *p, expr *head)
 {
     int n;
@@ -269,11 +322,12 @@ static expr *rewrite_chain(Pass *p, expr *head)
         nodes[i] = terms[i].node;
         sig[i] = terms[i].sig;
     }
-    int n_out = zip_runs(p, nodes, sig, n, true);
+    int n_out = concat_runs(p, nodes, sig, n, true);
     expr *sum = head;
     for (int i = 0; i < n_out && n_out < n; i++)
     {
-        /* a term has the chain's size; a zip of k terms has k times that */
+        /* a term has the chain's size; a concatenation of k terms has k times that
+         */
         expr *z = nodes[i];
         int k = z->size / head->size;
         if (k > 1 && head->size == 1)
@@ -294,7 +348,7 @@ static expr *rewrite_chain(Pass *p, expr *head)
     return sum;
 }
 
-/* hstack: zip the runs of isomorphic args */
+/* hstack: merge the runs of isomorphic args */
 static expr *rewrite_hstack(Pass *p, expr *node)
 {
     hstack_expr *hs = (hstack_expr *) node;
@@ -307,7 +361,7 @@ static expr *rewrite_hstack(Pass *p, expr *node)
         rewire(p, &hs->args[i]);
         pieces[i] = hs->args[i];
     }
-    int n_out = zip_runs(p, pieces, sig, n, false);
+    int n_out = concat_runs(p, pieces, sig, n, false);
     for (int i = 0; i < n_out && n_out < n; i++)
     {
         pieces[i] = shaped(pieces[i], node->d1, pieces[i]->size / node->d1);
@@ -371,7 +425,8 @@ int vectorize_exprs(expr **roots, int n_roots, int n_separate)
             rewire(&p, &node->left);
             rewire(&p, &node->right);
         }
-        p.info[i].replacement = replacement; /* after the call: zip moves p.info */
+        p.info[i].replacement =
+            replacement; /* after the call: vec_concat moves p.info */
         if (replacement != node)
         {
             expr_retain(replacement);
@@ -385,8 +440,8 @@ int vectorize_exprs(expr **roots, int n_roots, int n_separate)
         sig[i] = p.info[roots[i]->pass_id].sig;
         roots[i] = p.info[roots[i]->pass_id].replacement;
     }
-    int n_out = n_separate + zip_runs(&p, roots + n_separate, sig + n_separate,
-                                      n_roots - n_separate, false);
+    int n_out = n_separate + concat_runs(&p, roots + n_separate, sig + n_separate,
+                                         n_roots - n_separate, false);
     sp_free(sig);
 
     /* the caller's references to the new roots; then the pass drops its own,
@@ -401,7 +456,7 @@ int vectorize_exprs(expr **roots, int n_roots, int n_separate)
     }
     for (int i = 0; i < p.n_memo; i++)
     {
-        free_expr(p.memo[i].zip);
+        free_expr(p.memo[i].concat);
         sp_free(p.memo[i].nodes);
     }
     for (int i = 1; i <= n_original; i++)

@@ -26,10 +26,10 @@
  * atoms in the same arrangement, differing only in indices and constants): the
  * terms of a chain of adds, the args of an hstack, or a list of constraints.
  * The pass replaces k of them by one expression that computes their
- * concatenation ("zip"), using that an elementwise atom commutes with
+ * concatenation, using that an elementwise atom commutes with
  * concatenation:
  *
- *     zip_j f(a_j, b_j) = f(zip_j a_j, zip_j b_j)
+ *     concat_j f(a_j, b_j) = f(concat_j a_j, concat_j b_j)
  *
  * At the leaves, entries of one array become a single gather (or the array),
  * constants one constant, and k copies of a scalar a broadcast. For example
@@ -38,6 +38,17 @@
  *
  * Full sums and multiplications by constants have laws of their own; anything
  * else is concatenated with an hstack.
+ *
+ * The pass has three steps (src/vectorize/pass.c). On the example above:
+ *
+ *   1. Number the nodes, children first, and give each a signature: a hash of
+ *      its atom, its shape and its children's signatures, but of no data. The
+ *      n terms cos(x[i]) differ only in the index i, so they get one signature.
+ *   2. Flatten the chain of adds into its n terms and group them: terms with
+ *      the same signature that read the same array form a group.
+ *   3. Replace each group by the sum of its concatenation. The law above
+ *      turns concat_i cos(x[i]) into cos(concat_i x[i]), and the n entries
+ *      x[0], ..., x[n-1] of one array, in order, are the array: sum(cos(x)).
  *
  * An elementwise atom sets `new_same_atom` in its constructor (expr.h), and
  * `same_attrs` if it has attributes; atoms built on new_elementwise inherit

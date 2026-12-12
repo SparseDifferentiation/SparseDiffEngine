@@ -20,7 +20,7 @@
 #include "vectorize_internal.h"
 #include <stdlib.h>
 
-/* The laws: how k nodes of one kind become one node. vec_try_zip, at the
+/* The laws: how k nodes of one kind become one node. vec_try_concat, at the
    end, picks the law for a group of nodes. A new kind of atom is supported by
    adding its law here. */
 
@@ -36,7 +36,7 @@ static bool same_shape(const expr *a, const expr *b)
 {
     return a->d1 == b->d1 && a->d2 == b->d2;
 }
-/* Is z, a zip whose first node is c, the same scalar k times? An atom over
+/* Is z, a concatenation whose first node is c, the same scalar k times? An atom over
    such operands is computed once and repeated (loop invariants). */
 static bool repeats(const expr *z, const expr *c)
 {
@@ -62,8 +62,8 @@ static bool repeats(const expr *z, const expr *c)
     return true;
 }
 
-/* zip of the nodes' left children, or of their right children */
-static expr *zip_children(Pass *p, expr **nodes, int k, bool right)
+/* concatenation of the nodes' left children, or of their right children */
+static expr *concat_children(Pass *p, expr **nodes, int k, bool right)
 {
     expr **children = (expr **) sp_malloc(k * sizeof(expr *));
     for (int j = 0; j < k; j++)
@@ -74,7 +74,7 @@ static expr *zip_children(Pass *p, expr **nodes, int k, bool right)
             children[j] = nodes[j]->right;
         }
     }
-    expr *z = vec_zip(p, children, k);
+    expr *z = vec_concat(p, children, k);
     sp_free(children);
     return z;
 }
@@ -85,8 +85,8 @@ static bool is_elementwise(const expr *f)
     return f->new_same_atom != NULL;
 }
 
-/* The generic law: zip_j f(l_j, r_j) = f(zip_j l_j, zip_j r_j) */
-static expr *zip_elementwise(Pass *p, expr **nodes, int k)
+/* The generic law: concat_j f(l_j, r_j) = f(concat_j l_j, concat_j r_j) */
+static expr *concat_elementwise(Pass *p, expr **nodes, int k)
 {
     expr *first = nodes[0];
     bool binary = first->right != NULL;
@@ -99,11 +99,11 @@ static expr *zip_elementwise(Pass *p, expr **nodes, int k)
             return NULL;
         }
     }
-    expr *l = zip_children(p, nodes, k, false);
+    expr *l = concat_children(p, nodes, k, false);
     expr *r = NULL;
     if (binary)
     {
-        r = zip_children(p, nodes, k, true);
+        r = concat_children(p, nodes, k, true);
     }
     if (repeats(l, first->left) && (!binary || repeats(r, first->right)) &&
         (expr_is_broadcast(l) || (binary && expr_is_broadcast(r))))
@@ -152,7 +152,7 @@ static expr *gather(expr **nodes, int k)
 /* Entries of several nodes: one gather for each run of entries of one node.
    A gather costs time in the size of the node it reads, so a partial run must
    cover an eighth of that node. */
-static expr *zip_index(expr **nodes, int k)
+static expr *concat_index(expr **nodes, int k)
 {
     expr **pieces = (expr **) sp_malloc(k * sizeof(expr *));
     int n_pieces = 0;
@@ -197,7 +197,7 @@ static expr *zip_index(expr **nodes, int k)
 }
 
 /* Constants: one constant. Updatable parameters are not merged. */
-static expr *zip_constants(expr **nodes, int k)
+static expr *concat_constants(expr **nodes, int k)
 {
     int n = nodes[0]->size;
     for (int j = 0; j < k; j++)
@@ -219,7 +219,7 @@ static expr *zip_constants(expr **nodes, int k)
 }
 
 /* Full sums: the column sums of the children laid out as (child size, k) */
-static expr *zip_sums(Pass *p, expr **nodes, int k)
+static expr *concat_sums(Pass *p, expr **nodes, int k)
 {
     expr *first_child = nodes[0]->left;
     for (int j = 0; j < k; j++)
@@ -230,12 +230,12 @@ static expr *zip_sums(Pass *p, expr **nodes, int k)
             return NULL;
         }
     }
-    return new_sum(shaped(zip_children(p, nodes, k, false), first_child->size, k),
+    return new_sum(shaped(concat_children(p, nodes, k, false), first_child->size, k),
                    0);
 }
 
 /* Multiplications by constants: one, by the vector of the coefficients */
-static expr *zip_const_mults(Pass *p, expr **nodes, int k)
+static expr *concat_const_mults(Pass *p, expr **nodes, int k)
 {
     bool scalar = expr_is_scalar_mult(nodes[0]);
     int n = nodes[0]->size;
@@ -269,7 +269,7 @@ static expr *zip_const_mults(Pass *p, expr **nodes, int k)
             }
         }
     }
-    expr *z = zip_children(p, nodes, k, false);
+    expr *z = concat_children(p, nodes, k, false);
     expr *coef = new_parameter(z->d1, z->d2, PARAM_FIXED, z->n_vars, values);
     sp_free(values);
     if (expr_is_broadcast(z) && repeats(z, nodes[0]->left) &&
@@ -281,8 +281,8 @@ static expr *zip_const_mults(Pass *p, expr **nodes, int k)
     return new_vector_mult(coef, z);
 }
 
-/* zip, or NULL when no law does better than an hstack of the nodes */
-expr *vec_try_zip(Pass *p, expr **nodes, int k)
+/* the concatenation, or NULL when no law does better than an hstack of the nodes */
+expr *vec_try_concat(Pass *p, expr **nodes, int k)
 {
     expr *first = nodes[0];
     bool all_one_node = true, all_same_op = true;
@@ -305,23 +305,23 @@ expr *vec_try_zip(Pass *p, expr **nodes, int k)
     }
     if (is_elementwise(first))
     {
-        return zip_elementwise(p, nodes, k);
+        return concat_elementwise(p, nodes, k);
     }
     if (expr_is_index(first))
     {
-        return zip_index(nodes, k);
+        return concat_index(nodes, k);
     }
     if (expr_is_fixed_parameter(first))
     {
-        return zip_constants(nodes, k);
+        return concat_constants(nodes, k);
     }
     if (expr_is_sum(first))
     {
-        return zip_sums(p, nodes, k);
+        return concat_sums(p, nodes, k);
     }
     if (expr_is_scalar_mult(first) || expr_is_vector_mult(first))
     {
-        return zip_const_mults(p, nodes, k);
+        return concat_const_mults(p, nodes, k);
     }
     return NULL;
 }

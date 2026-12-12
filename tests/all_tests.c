@@ -462,6 +462,7 @@ int main(void)
     mu_run_test(test_param_scalar_mult_convolve, tests_run);
     printf("\n--- Vectorize Tests ---\n");
     mu_run_test(test_vectorize_sum_cos, tests_run);
+    mu_run_test(test_vectorize_zero_start, tests_run);
     mu_run_test(test_vectorize_least_squares, tests_run);
     mu_run_test(test_vectorize_weighted_exp, tests_run);
     mu_run_test(test_vectorize_dot_two_variables, tests_run);
@@ -485,7 +486,7 @@ int main(void)
     mu_run_test(test_vectorize_deep_terms, tests_run);
     mu_run_test(test_vectorize_partial_sums, tests_run);
     mu_run_test(test_vectorize_roots_under_a_replaced_node, tests_run);
-    mu_run_test(test_vectorize_two_zips_one_leader, tests_run);
+    mu_run_test(test_vectorize_two_concats_one_leader, tests_run);
     mu_run_test(test_vectorize_duplicate_roots, tests_run);
     mu_run_test(test_vectorize_min_group, tests_run);
     mu_run_test(test_vectorize_vector_terms, tests_run);
