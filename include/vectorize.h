@@ -50,9 +50,9 @@
  *      turns concat_i cos(x[i]) into cos(concat_i x[i]), and the n entries
  *      x[0], ..., x[n-1] of one array, in order, are the array: sum(cos(x)).
  *
- * An elementwise atom sets `new_same_atom` in its constructor (expr.h), and
- * `same_attrs` if it has attributes; atoms built on new_elementwise inherit
- * `new_same_atom`. Other atoms need nothing.
+ * The pass recognises an atom by its type (atom_types.h). Supporting a new kind of
+ * atom means adding its law to src/vectorize/laws.c; the univariate atoms
+ * built on new_elementwise need nothing.
  *
  * The pass must run before jacobian_init / wsum_hess_init. It changes the
  * order of summation, so values agree to rounding only.

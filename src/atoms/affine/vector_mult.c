@@ -129,11 +129,6 @@ static bool is_affine(const expr *node)
     return node->left->is_affine(node->left);
 }
 
-bool expr_is_vector_mult(const expr *node)
-{
-    return node->forward_impl == forward;
-}
-
 expr *new_vector_mult(expr *param_node, expr *child)
 {
     vector_mult_expr *vnode =

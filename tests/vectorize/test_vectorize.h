@@ -113,7 +113,7 @@ const char *test_vectorize_sum_cos(void)
     }
     expr *v = vt_check(vt_chain(terms, n), u, &ok);
     mu_assert("sum cos numeric", ok);
-    mu_assert("root should be replaced", expr_is_sum(v));
+    mu_assert("root should be replaced", v->type == ATOM_SUM);
     mu_assert("result is scalar", v->size == 1);
     mu_assert("result is a sum over an n-vector",
               v->left != NULL && v->left->size == n);
@@ -138,7 +138,7 @@ const char *test_vectorize_zero_start(void)
     }
     expr *v = vt_check(acc, u, &ok);
     mu_assert("zero start numeric", ok);
-    mu_assert("the zero is gone: the root is the sum", expr_is_sum(v));
+    mu_assert("the zero is gone: the root is the sum", v->type == ATOM_SUM);
     mu_assert("exp over the bare variable", v->left->left == x);
     free_expr(v);
 
@@ -234,7 +234,7 @@ const char *test_vectorize_separate_variables(void)
     expr *v = vt_check(vt_chain(terms, t), u, &ok);
     mu_assert("separate variables numeric", ok);
     mu_assert("add of two sums",
-              expr_is_add(v) && v->left->size == 1 && v->right->size == 1);
+              v->type == ATOM_ADD && v->left->size == 1 && v->right->size == 1);
     mu_assert("cos(x) first, then cos(y)",
               v->left->left->left == x && v->right->left->left == y);
     free_expr(v);
@@ -302,7 +302,7 @@ const char *test_vectorize_power_mismatch_fallback(void)
     expr *v = vt_check(vt_chain(terms, n), u, &ok);
     mu_assert("power mismatch numeric", ok);
     mu_assert("sum over an hstack of the n powers",
-              v->size == 1 && expr_is_hstack(v->left) &&
+              v->size == 1 && v->left->type == ATOM_HSTACK &&
                   ((hstack_expr *) v->left)->n_args == n);
     free_expr(v);
     return 0;
@@ -326,7 +326,7 @@ const char *test_vectorize_nonstackable_fallback(void)
     expr *v = vt_check(vt_chain(terms, n - 1), u, &ok);
     mu_assert("nonstackable numeric", ok);
     mu_assert("cos over an hstack of quad forms",
-              v->left->size == n - 1 && expr_is_hstack(v->left->left));
+              v->left->size == n - 1 && v->left->left->type == ATOM_HSTACK);
     free_expr(v);
     return 0;
 }
@@ -393,7 +393,7 @@ const char *test_vectorize_hstack_args(void)
     mixed[n] = vt_cst(3.0, 2 * n);
     v = vt_check(new_hstack(mixed, 2 * n + 1, 2 * n), u, &ok);
     mu_assert("partial hstack numeric", ok);
-    mu_assert("three pieces in order", expr_is_hstack(v) &&
+    mu_assert("three pieces in order", v->type == ATOM_HSTACK &&
                                            ((hstack_expr *) v)->n_args == 3 &&
                                            ((hstack_expr *) v)->args[1]->size == 1 &&
                                            ((hstack_expr *) v)->args[0]->size == n);
@@ -468,7 +468,8 @@ const char *test_vectorize_scalar_variables(void)
     expr *v = vt_check(vt_chain(terms, n), u, &ok);
     mu_assert("scalar variables numeric", ok);
     mu_assert("sum(cos(hstack(v_i)))",
-              v->size == 1 && v->left->size == n && expr_is_hstack(v->left->left) &&
+              v->size == 1 && v->left->size == n &&
+                  v->left->left->type == ATOM_HSTACK &&
                   ((hstack_expr *) v->left->left)->n_args == n);
     free_expr(v);
     return 0;
@@ -641,9 +642,9 @@ const char *test_vectorize_many_small_arrays(void)
     }
     expr *v = vt_check(vt_chain(terms, n), u, &ok);
     mu_assert("many small arrays numeric", ok);
-    mu_assert("one sum of one power", expr_is_sum(v) && v->left->size == n);
+    mu_assert("one sum of one power", v->type == ATOM_SUM && v->left->size == n);
     mu_assert("over the ten arrays",
-              expr_is_hstack(v->left->left) &&
+              v->left->left->type == ATOM_HSTACK &&
                   ((hstack_expr *) v->left->left)->n_args == n_arrays);
     free_expr(v);
     return 0;
@@ -669,12 +670,12 @@ const char *test_vectorize_loop_invariant(void)
     expr *v = vt_check(vt_chain(terms, n), u, &ok);
     mu_assert("loop invariant numeric", ok);
     expr *factor = v->left->right;
-    if (!expr_is_broadcast(factor))
+    if (factor->type != ATOM_BROADCAST)
     {
         factor = factor->left; /* a reshape */
     }
     mu_assert("x times a repeated scalar", v->left->size == n &&
-                                               expr_is_broadcast(factor) &&
+                                               factor->type == ATOM_BROADCAST &&
                                                factor->left->size == 1);
     free_expr(v);
     return 0;
@@ -870,7 +871,7 @@ const char *test_vectorize_two_concats_one_leader(void)
     expr_retain(roots[1]);
     mu_assert("two roots", vectorize_exprs(out, 2, 2) == 2);
     mu_assert("both vectorized",
-              expr_is_sum(out[0]->left) && expr_is_sum(out[1]->left));
+              out[0]->left->type == ATOM_SUM && out[1]->left->type == ATOM_SUM);
     free_expr(roots[0]);
     free_expr(roots[1]);
     free_expr(out[0]);
@@ -935,7 +936,7 @@ const char *test_vectorize_min_group(void)
         terms[i] = new_cos(vt_idx(x, i));
     }
     v = vt_check(vt_chain(terms, k), u, &ok);
-    mu_assert("k terms are stacked", expr_is_sum(v));
+    mu_assert("k terms are stacked", v->type == ATOM_SUM);
     mu_assert("k terms numeric", ok);
     free_expr(v);
     free(u);
@@ -970,7 +971,7 @@ const char *test_vectorize_vector_terms(void)
     expr *v = vt_check(vt_chain(terms, k), u, &ok);
     mu_assert("vector terms numeric", ok);
     mu_assert("vector terms keep their shape", v->d1 == m && v->d2 == 1);
-    mu_assert("vector terms are merged", !expr_is_add(v));
+    mu_assert("vector terms are merged", v->type != ATOM_ADD);
     free_expr(v);
     return 0;
 }
@@ -993,7 +994,7 @@ const char *test_vectorize_few_entries_of_large_arrays(void)
     expr *v = vt_check(vt_chain(terms, 8), u, &ok);
     mu_assert("few entries numeric", ok);
     mu_assert("few entries: one cos over the eight entries",
-              expr_is_sum(v) && expr_is_hstack(v->left->left) &&
+              v->type == ATOM_SUM && v->left->left->type == ATOM_HSTACK &&
                   ((hstack_expr *) v->left->left)->n_args == 8);
     free_expr(v);
     return 0;

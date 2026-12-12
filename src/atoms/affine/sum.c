@@ -163,11 +163,6 @@ static bool is_affine(const expr *node)
     return node->left->is_affine(node->left);
 }
 
-bool expr_is_sum(const expr *node)
-{
-    return node->forward_impl == forward;
-}
-
 expr *new_sum(expr *child, int axis)
 {
     int d2 = 0;

@@ -25,6 +25,7 @@
 #include "atoms/affine.h"
 #include "expr.h"
 #include "sparsediff_linalg/tracked_alloc.h"
+#include "subexpr.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -85,6 +86,13 @@ static inline Node_info *add_info(Pass *p, expr *node)
     memset(info, 0, sizeof(Node_info));
     info->node = info->replacement = node;
     return info;
+}
+
+/* a constant leaf: a parameter that is not updatable */
+static inline bool is_constant(const expr *node)
+{
+    return node->type == ATOM_PARAMETER &&
+           ((const parameter_expr *) node)->param_id == PARAM_FIXED;
 }
 
 /* z, as a node of shape (d1, d2) */

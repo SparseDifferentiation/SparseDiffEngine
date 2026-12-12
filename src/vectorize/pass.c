@@ -25,12 +25,12 @@
 /* The children the pass walks: an hstack's args, else left and right */
 static int n_child_slots(const expr *node)
 {
-    return expr_is_hstack(node) ? ((const hstack_expr *) node)->n_args : 2;
+    return node->type == ATOM_HSTACK ? ((const hstack_expr *) node)->n_args : 2;
 }
 
 static expr **child_slot(expr *node, int i)
 {
-    if (expr_is_hstack(node))
+    if (node->type == ATOM_HSTACK)
     {
         return &((hstack_expr *) node)->args[i];
     }
@@ -47,19 +47,9 @@ static uint64_t hash_combine(uint64_t h, uint64_t x)
     return h;
 }
 
-/* There is no atom tag on expr, so the functions a constructor installs stand
-   in for one: two nodes built by the same constructor get the same id. */
-static uint64_t atom_id(const expr *node)
-{
-    uint64_t id =
-        hash_combine(0x243F6A8885A308D3ull, (uintptr_t) node->forward_impl);
-    id = hash_combine(id, (uintptr_t) node->jacobian_init_impl);
-    return hash_combine(id, (uintptr_t) node->local_jacobian);
-}
-
 /* Give node (whose children are numbered) its number and its Node_info:
 
-   sig        hash of the subtree's structure: the atom, the shape and the
+   sig        hash of the subtree's structure: the atom's type, the shape and the
               children's signatures, but no data (indices, constants). The
               iterations of a loop therefore get equal signatures:
                   cos(x[3]), cos(x[7]), cos(y[2])    all equal
@@ -77,8 +67,8 @@ static uint64_t atom_id(const expr *node)
               chain. */
 static void record_node(Pass *p, expr *node)
 {
-    uint64_t sig = hash_combine(hash_combine(atom_id(node), (uint64_t) node->d1),
-                                (uint64_t) node->d2);
+    uint64_t sig = hash_combine(0x243F6A8885A308D3ull, (uint64_t) node->type);
+    sig = hash_combine(hash_combine(sig, (uint64_t) node->d1), (uint64_t) node->d2);
     uint64_t sources = 0;
     for (int i = 0, n_children = n_child_slots(node); i < n_children; i++)
     {
@@ -92,7 +82,7 @@ static void record_node(Pass *p, expr *node)
         sources = hash_combine(sources, child_info->sources);
         child_info->n_parents++;
     }
-    if (expr_is_index(node))
+    if (node->type == ATOM_INDEX)
     {
         sources = (uint64_t) node->left->pass_id; /* the array it reads from */
     }
@@ -230,7 +220,7 @@ static int by_group_sources_pos(const void *pa, const void *pb)
 
 static bool is_zero_constant(const expr *node)
 {
-    if (!expr_is_fixed_parameter(node))
+    if (!is_constant(node))
     {
         return false;
     }
@@ -417,13 +407,14 @@ int vectorize_exprs(expr **roots, int n_roots, int n_separate)
     for (int i = 1; i <= n_original; i++)
     {
         expr *node = p.info[i].node;
-        if (expr_is_add(node))
+        if (node->type == ATOM_ADD)
         {
             Node_info *left = &p.info[node->left->pass_id];
             Node_info *right = &p.info[node->right->pass_id];
-            left->in_parent_chain = expr_is_add(left->node) && left->n_parents == 1;
+            left->in_parent_chain =
+                left->node->type == ATOM_ADD && left->n_parents == 1;
             right->in_parent_chain =
-                expr_is_add(right->node) && right->n_parents == 1;
+                right->node->type == ATOM_ADD && right->n_parents == 1;
         }
     }
 
@@ -433,11 +424,11 @@ int vectorize_exprs(expr **roots, int n_roots, int n_separate)
         expr *node = p.info[i].node, *replacement = node;
         if (p.info[i].in_parent_chain)
             continue; /* rewritten with its chain's head */
-        if (expr_is_add(node))
+        if (node->type == ATOM_ADD)
         {
             replacement = rewrite_chain(&p, node);
         }
-        else if (expr_is_hstack(node))
+        else if (node->type == ATOM_HSTACK)
         {
             replacement = rewrite_hstack(&p, node);
         }

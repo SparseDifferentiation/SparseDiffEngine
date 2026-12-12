@@ -15,6 +15,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+#include "atoms/bivariate_full_dom.h"
+#include "atoms/elementwise_full_dom.h"
 #include "subexpr.h"
 #include "vectorize.h"
 #include "vectorize_internal.h"
@@ -26,10 +28,13 @@
 
 static bool same_atom_and_shape(const expr *a, const expr *b)
 {
-    return a->forward_impl == b->forward_impl &&
-           a->jacobian_init_impl == b->jacobian_init_impl &&
-           a->local_jacobian == b->local_jacobian && a->d1 == b->d1 &&
-           a->d2 == b->d2 && (a->same_attrs == NULL || a->same_attrs(a, b));
+    if (a->type != b->type || a->d1 != b->d1 || a->d2 != b->d2)
+    {
+        return false;
+    }
+    /* two powers are the same atom only with the same exponent */
+    return a->type != ATOM_POWER ||
+           ((const power_expr *) a)->p == ((const power_expr *) b)->p;
 }
 
 static bool same_shape(const expr *a, const expr *b)
@@ -40,11 +45,11 @@ static bool same_shape(const expr *a, const expr *b)
    such operands is computed once and repeated (loop invariants). */
 static bool is_repeated_scalar(const expr *z, const expr *c)
 {
-    if (expr_is_broadcast(z))
+    if (z->type == ATOM_BROADCAST)
     {
         return z->left == c;
     }
-    if (!expr_is_fixed_parameter(z) || !expr_is_fixed_parameter(c))
+    if (!is_constant(z) || !is_constant(c))
     {
         return false;
     }
@@ -79,10 +84,39 @@ static expr *concat_children(Pass *p, expr **nodes, int k, bool right)
     return z;
 }
 
-/* only elementwise atoms set new_same_atom (expr.h) */
+/* The atoms that act on each entry on its own: add, multiply, neg and the
+   univariate atoms built on new_elementwise (cos, exp, log, power, ...) */
 static bool is_elementwise(const expr *f)
 {
-    return f->new_same_atom != NULL;
+    return f->type == ATOM_ADD || f->type == ATOM_MULTIPLY || f->type == ATOM_NEG ||
+           f->jacobian_init_impl == jacobian_init_elementwise;
+}
+
+/* A new node of f's atom, with f's attributes, over other children; right is
+   NULL for a unary atom. f must be elementwise. */
+static expr *rebuild(const expr *f, expr *left, expr *right)
+{
+    switch (f->type)
+    {
+        case ATOM_ADD:
+            return new_add(left, right);
+        case ATOM_MULTIPLY:
+            return new_elementwise_mult(left, right);
+        case ATOM_NEG:
+            return new_neg(left);
+        case ATOM_POWER:
+            return new_power(left, ((const power_expr *) f)->p);
+        default:
+            break;
+    }
+    /* a univariate atom without attributes is its type and its three
+       functions */
+    expr *copy = new_elementwise(left);
+    copy->type = f->type;
+    copy->forward_impl = f->forward_impl;
+    copy->local_jacobian = f->local_jacobian;
+    copy->local_wsum_hess = f->local_wsum_hess;
+    return copy;
 }
 
 /* The generic law: concat_j f(l_j, r_j) = f(concat_j l_j, concat_j r_j) */
@@ -107,7 +141,7 @@ static expr *concat_elementwise(Pass *p, expr **nodes, int k)
     }
     if (is_repeated_scalar(l, first->left) &&
         (!binary || is_repeated_scalar(r, first->right)) &&
-        (expr_is_broadcast(l) || (binary && expr_is_broadcast(r))))
+        (l->type == ATOM_BROADCAST || (binary && r->type == ATOM_BROADCAST)))
     {
         return new_broadcast(first, 1, k); /* constants alone stay one constant */
     }
@@ -119,7 +153,7 @@ static expr *concat_elementwise(Pass *p, expr **nodes, int k)
     {
         r = as_shape(r, l->d1, l->d2);
     }
-    return first->new_same_atom(first, l, r);
+    return rebuild(first, l, r);
 }
 
 /* Entries of one node: a single gather, or the node itself */
@@ -203,7 +237,7 @@ static expr *concat_constants(expr **nodes, int k)
     int n = nodes[0]->size;
     for (int j = 0; j < k; j++)
     {
-        if (!expr_is_fixed_parameter(nodes[j]))
+        if (!is_constant(nodes[j]))
         {
             return NULL;
         }
@@ -238,7 +272,7 @@ static expr *concat_sums(Pass *p, expr **nodes, int k)
 /* Multiplications by constants: one, by the vector of the coefficients */
 static expr *concat_const_mults(Pass *p, expr **nodes, int k)
 {
-    bool scalar = expr_is_scalar_mult(nodes[0]);
+    bool scalar = nodes[0]->type == ATOM_SCALAR_MULT;
     int n = nodes[0]->size;
     int param_size = n;
     if (scalar)
@@ -250,7 +284,7 @@ static expr *concat_const_mults(Pass *p, expr **nodes, int k)
     {
         /* scalar_mult and vector_mult have the same layout */
         expr *param = ((scalar_mult_expr *) nodes[j])->param_source;
-        if (!expr_is_fixed_parameter(param) || param->size != param_size)
+        if (!is_constant(param) || param->size != param_size)
         {
             sp_free(values);
             return NULL;
@@ -273,7 +307,7 @@ static expr *concat_const_mults(Pass *p, expr **nodes, int k)
     expr *z = concat_children(p, nodes, k, false);
     expr *coef = new_parameter(z->d1, z->d2, PARAM_FIXED, z->n_vars, values);
     sp_free(values);
-    if (expr_is_broadcast(z) && is_repeated_scalar(z, nodes[0]->left) &&
+    if (z->type == ATOM_BROADCAST && is_repeated_scalar(z, nodes[0]->left) &&
         is_repeated_scalar(coef, ((scalar_mult_expr *) nodes[0])->param_source))
     {
         free_expr(coef);
@@ -308,19 +342,19 @@ expr *vec_try_concat(Pass *p, expr **nodes, int k)
     {
         return concat_elementwise(p, nodes, k);
     }
-    if (expr_is_index(first))
+    if (first->type == ATOM_INDEX)
     {
         return concat_index(nodes, k);
     }
-    if (expr_is_fixed_parameter(first))
+    if (is_constant(first))
     {
         return concat_constants(nodes, k);
     }
-    if (expr_is_sum(first))
+    if (first->type == ATOM_SUM)
     {
         return concat_sums(p, nodes, k);
     }
-    if (expr_is_scalar_mult(first) || expr_is_vector_mult(first))
+    if (first->type == ATOM_SCALAR_MULT || first->type == ATOM_VECTOR_MULT)
     {
         return concat_const_mults(p, nodes, k);
     }
