@@ -48,6 +48,7 @@ static void sin_local_wsum_hess(expr *node, double *out, const double *w)
 expr *new_sin(expr *child)
 {
     expr *node = new_elementwise(child);
+    node->kind = ATOM_SIN;
     node->forward_impl = sin_forward;
     node->local_jacobian = sin_local_jacobian;
     node->local_wsum_hess = sin_local_wsum_hess;
@@ -84,6 +85,7 @@ static void cos_local_wsum_hess(expr *node, double *out, const double *w)
 expr *new_cos(expr *child)
 {
     expr *node = new_elementwise(child);
+    node->kind = ATOM_COS;
     node->forward_impl = cos_forward;
     node->local_jacobian = cos_local_jacobian;
     node->local_wsum_hess = cos_local_wsum_hess;
@@ -122,6 +124,7 @@ static void atan_local_wsum_hess(expr *node, double *out, const double *w)
 expr *new_atan(expr *child)
 {
     expr *node = new_elementwise(child);
+    node->kind = ATOM_ATAN;
     node->forward_impl = atan_forward;
     node->local_jacobian = atan_local_jacobian;
     node->local_wsum_hess = atan_local_wsum_hess;

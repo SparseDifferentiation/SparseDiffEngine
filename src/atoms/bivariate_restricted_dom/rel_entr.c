@@ -218,6 +218,7 @@ expr *new_rel_entr_vector_args(expr *left, expr *right)
     init_expr(node, left->d1, left->d2, left->n_vars, forward_vector_args,
               jacobian_init_vectors_args, eval_jacobian_vector_args, is_affine,
               wsum_hess_init_vector_args, eval_wsum_hess_vector_args, NULL);
+    node->kind = ATOM_REL_ENTR;
     node->left = left;
     node->right = right;
     expr_retain(left);

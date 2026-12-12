@@ -119,6 +119,7 @@ expr *new_diag_vec(expr *child)
     init_expr(node, n, n, child->n_vars, forward, jacobian_init_impl,
               eval_jacobian_impl, is_affine, wsum_hess_init_impl,
               eval_wsum_hess_impl, NULL);
+    node->kind = ATOM_DIAG_VEC;
     node->left = child;
     expr_retain(child);
 

@@ -53,6 +53,7 @@ static void local_wsum_hess(expr *node, double *out, const double *w)
 expr *new_xexp(expr *child)
 {
     expr *node = new_elementwise(child);
+    node->kind = ATOM_XEXP;
     node->forward_impl = forward;
     node->local_jacobian = local_jacobian;
     node->local_wsum_hess = local_wsum_hess;

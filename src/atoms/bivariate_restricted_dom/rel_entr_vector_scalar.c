@@ -224,6 +224,7 @@ expr *new_rel_entr_second_arg_scalar(expr *left, expr *right)
     init_expr(node, left->d1, left->d2, left->n_vars, forward_vector_scalar,
               jacobian_init_vector_scalar, eval_jacobian_vector_scalar, is_affine,
               wsum_hess_init_vector_scalar, eval_wsum_hess_vector_scalar, NULL);
+    node->kind = ATOM_REL_ENTR;
     node->left = left;
     node->right = right;
     expr_retain(left);

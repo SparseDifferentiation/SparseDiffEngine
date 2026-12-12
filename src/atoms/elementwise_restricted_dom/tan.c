@@ -52,6 +52,7 @@ expr *new_tan(expr *child)
 {
     expr *node = new_elementwise(child);
     if (!node) return NULL;
+    node->kind = ATOM_TAN;
     node->forward_impl = forward;
     node->local_jacobian = local_jacobian;
     node->local_wsum_hess = local_wsum_hess;

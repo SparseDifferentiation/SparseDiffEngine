@@ -127,6 +127,7 @@ expr *new_trace(expr *child)
     init_expr(node, 1, 1, child->n_vars, forward, jacobian_init_impl,
               eval_jacobian_impl, is_affine, wsum_hess_init_impl,
               eval_wsum_hess_impl, free_type_data);
+    node->kind = ATOM_TRACE;
     node->left = child;
     expr_retain(child);
 

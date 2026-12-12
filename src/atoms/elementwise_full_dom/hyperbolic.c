@@ -49,6 +49,7 @@ static void sinh_local_wsum_hess(expr *node, double *out, const double *w)
 expr *new_sinh(expr *child)
 {
     expr *node = new_elementwise(child);
+    node->kind = ATOM_SINH;
     node->forward_impl = sinh_forward;
     node->local_jacobian = sinh_local_jacobian;
     node->local_wsum_hess = sinh_local_wsum_hess;
@@ -88,6 +89,7 @@ static void tanh_local_wsum_hess(expr *node, double *out, const double *w)
 expr *new_tanh(expr *child)
 {
     expr *node = new_elementwise(child);
+    node->kind = ATOM_TANH;
     node->forward_impl = tanh_forward;
     node->local_jacobian = tanh_local_jacobian;
     node->local_wsum_hess = tanh_local_wsum_hess;
@@ -126,6 +128,7 @@ static void asinh_local_wsum_hess(expr *node, double *out, const double *w)
 expr *new_asinh(expr *child)
 {
     expr *node = new_elementwise(child);
+    node->kind = ATOM_ASINH;
     node->forward_impl = asinh_forward;
     node->local_jacobian = asinh_local_jacobian;
     node->local_wsum_hess = asinh_local_wsum_hess;

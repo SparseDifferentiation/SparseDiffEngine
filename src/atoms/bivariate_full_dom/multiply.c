@@ -237,6 +237,7 @@ expr *new_elementwise_mult(expr *left, expr *right)
     init_expr(node, left->d1, left->d2, left->n_vars, forward, jacobian_init_impl,
               eval_jacobian_impl, is_affine, wsum_hess_init_impl,
               eval_wsum_hess_impl, free_type_data);
+    node->kind = ATOM_MULTIPLY;
     node->left = left;
     node->right = right;
     expr_retain(left);

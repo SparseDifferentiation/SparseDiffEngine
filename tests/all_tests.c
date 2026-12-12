@@ -63,6 +63,7 @@
 #include "problem/test_param_prob.h"
 #include "problem/test_param_source_refresh.h"
 #include "problem/test_problem.h"
+#include "test_atom_kind.h"
 #include "wsum_hess/affine/test_broadcast.h"
 #include "wsum_hess/affine/test_convolve.h"
 #include "wsum_hess/affine/test_diag_mat.h"
@@ -416,6 +417,9 @@ int main(void)
     printf("\n--- Numerical Diff Tests ---\n");
     mu_run_test(test_check_jacobian_composite_exp, tests_run);
     mu_run_test(test_check_wsum_hess_exp_composite, tests_run);
+
+    printf("\n--- Atom Kind Tests ---\n");
+    mu_run_test(test_atom_kind, tests_run);
 
     printf("\n--- Problem Struct Tests ---\n");
     mu_run_test(test_problem_new_free, tests_run);

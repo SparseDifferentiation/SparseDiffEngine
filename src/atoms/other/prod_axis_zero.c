@@ -365,6 +365,7 @@ expr *new_prod_axis_zero(expr *child)
     init_expr(node, 1, child->d2, child->n_vars, forward, jacobian_init_impl,
               eval_jacobian_impl, is_affine, wsum_hess_init_impl,
               eval_wsum_hess_impl, free_type_data);
+    node->kind = ATOM_PROD_AXIS_ZERO;
 
     /* allocate arrays to store per-column statistics */
     pnode->num_of_zeros = (int *) sp_calloc(child->d2, sizeof(int));

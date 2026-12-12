@@ -108,6 +108,7 @@ expr *new_transpose(expr *child)
     init_expr(node, child->d2, child->d1, child->n_vars, forward, jacobian_init_impl,
               eval_jacobian_impl, is_affine, wsum_hess_init_impl,
               eval_wsum_hess_impl, NULL);
+    node->kind = ATOM_TRANSPOSE;
     node->left = child;
     expr_retain(child);
 
