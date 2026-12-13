@@ -52,8 +52,9 @@
  *      x[0], ..., x[n-1] of one array, in order, are the array: sum(cos(x)).
  *
  * The pass reads the atom type from node->type (atom_types.h). Add rules for
- * new atom types in vec_apply_rule in src/vectorize.c. A shared elementwise
- * implementation alone does not identify an atom or its attributes.
+ * new atom types in vec_apply_rule in src/vectorize.c: for an elementwise
+ * atom without attributes, pass its constructor to batch_unary or batch_binary.
+ * Atoms with attributes, such as power, need a rule that checks those attributes.
  *
  * The pass must run before jacobian_init / wsum_hess_init. It changes the
  * order of summation, so values agree to rounding only.

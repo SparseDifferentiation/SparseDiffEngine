@@ -19,6 +19,7 @@
 #include "atoms/affine.h"
 #include "atoms/bivariate_full_dom.h"
 #include "atoms/elementwise_full_dom.h"
+#include "atoms/elementwise_restricted_dom.h"
 #include "sparsediff_linalg/tracked_alloc.h"
 #include "subexpr.h"
 #include <limits.h>
@@ -90,23 +91,9 @@ static inline expr *as_shape(expr *z, int d1, int d2)
    concatenation of the inputs in order. */
 static expr *vectorize_group(Pass *p, expr **nodes, int k);
 
-/* vec_apply_rule selects a rule for building one vector expression from a
-   group of nodes. Add rules for new atom types here. */
-
 static bool same_shape(const expr *a, const expr *b)
 {
     return a->d1 == b->d1 && a->d2 == b->d2;
-}
-
-static bool same_atom_and_shape(const expr *a, const expr *b)
-{
-    if (a->type != b->type || !same_shape(a, b))
-    {
-        return false;
-    }
-    /* two powers are the same atom only with the same exponent */
-    return a->type != ATOM_POWER ||
-           ((const power_expr *) a)->p == ((const power_expr *) b)->p;
 }
 
 /* Broadcasting one constant must preserve every lane, including the sign of zero. */
@@ -119,96 +106,85 @@ static bool repeats_value(const double *values, int n, const double *value)
     return true;
 }
 
-/* Is z, a concatenation whose first node is c, the same scalar k times? An atom over
-   such operands is computed once and repeated (loop invariants). */
-static bool is_repeated_scalar(const expr *z, const expr *c)
+static bool broadcasts_scalar(const expr *z, const expr *c)
 {
-    if (c->size != 1) return false;
-    if (z->type == ATOM_BROADCAST)
-    {
-        return z->left == c;
-    }
-    return is_constant(z) && is_constant(c) &&
-           repeats_value(z->value, z->size, c->value);
+    return z->type == ATOM_BROADCAST && c->size == 1 && z->left == c;
 }
 
-/* concatenation of the nodes' left children, or of their right children */
-static expr *concat_children(Pass *p, expr **nodes, int k, bool right)
+/* An atom over identical scalar operands can be computed once and repeated. */
+static bool is_repeated_scalar(const expr *z, const expr *c)
+{
+    return broadcasts_scalar(z, c) ||
+           (c->size == 1 && is_constant(z) && is_constant(c) &&
+            repeats_value(z->value, z->size, c->value));
+}
+
+/* Batch one operand, provided all its blocks have the expected shape. */
+static expr *batch_children(Pass *p, expr **nodes, int k, bool right,
+                            const expr *shape)
 {
     expr **children = (expr **) sp_malloc(k * sizeof(expr *));
     for (int j = 0; j < k; j++)
     {
         children[j] = right ? nodes[j]->right : nodes[j]->left;
+        if (!same_shape(children[j], shape))
+        {
+            sp_free(children);
+            return NULL;
+        }
     }
     expr *z = vectorize_group(p, children, k);
     sp_free(children);
     return z;
 }
 
-/* A new node of f's atom, with f's attributes, over other children; right is
-   NULL for a unary atom. vec_apply_rule selects the supported types. */
-static expr *rebuild(const expr *f, expr *left, expr *right)
-{
-    switch (f->type)
-    {
-        case ATOM_ADD:
-            return new_add(left, right);
-        case ATOM_MULTIPLY:
-            return new_elementwise_mult(left, right);
-        case ATOM_NEG:
-            return new_neg(left);
-        case ATOM_POWER:
-            return new_power(left, ((const power_expr *) f)->p);
-        default:
-            break;
-    }
-    /* a univariate atom without attributes is its type and its three
-       functions */
-    expr *copy = new_elementwise(left);
-    copy->type = f->type;
-    copy->forward_impl = f->forward_impl;
-    copy->local_jacobian = f->local_jacobian;
-    copy->local_wsum_hess = f->local_wsum_hess;
-    return copy;
-}
+typedef expr *(*unary_constructor)(expr *child);
+typedef expr *(*binary_constructor)(expr *left, expr *right);
 
-/* The generic rule: concat_j f(l_j, r_j) = f(concat_j l_j, concat_j r_j) */
-static expr *concat_elementwise(Pass *p, expr **nodes, int k)
+static expr *batch_unary(Pass *p, expr **nodes, int k, unary_constructor build)
 {
     expr *first = nodes[0];
-    bool binary = first->right != NULL;
-    for (int j = 0; j < k; j++)
+    expr *child = batch_children(p, nodes, k, false, first);
+    if (child == NULL) return NULL;
+    if (broadcasts_scalar(child, first->left)) return new_broadcast(first, 1, k);
+    return build(child);
+}
+
+static expr *batch_power(Pass *p, expr **nodes, int k)
+{
+    expr *first = nodes[0];
+    double exponent = ((const power_expr *) first)->p;
+    for (int j = 1; j < k; j++)
     {
-        /* the children must have the node's shape (no broadcasting) */
-        if (!same_shape(nodes[j]->left, first) ||
-            (binary && !same_shape(nodes[j]->right, first)))
-        {
-            return NULL;
-        }
+        if (((const power_expr *) nodes[j])->p != exponent) return NULL;
     }
-    expr *l = concat_children(p, nodes, k, false);
+    expr *child = batch_children(p, nodes, k, false, first);
+    if (child == NULL) return NULL;
+    if (broadcasts_scalar(child, first->left)) return new_broadcast(first, 1, k);
+    return new_power(child, exponent);
+}
+
+static expr *batch_binary(Pass *p, expr **nodes, int k, binary_constructor build)
+{
+    expr *first = nodes[0];
+    expr *l = batch_children(p, nodes, k, false, first);
     if (l == NULL) return NULL;
-    expr *r = NULL;
-    if (binary)
-    {
-        r = concat_children(p, nodes, k, true);
-        if (r == NULL) return NULL;
-    }
-    if (is_repeated_scalar(l, first->left) &&
-        (!binary || is_repeated_scalar(r, first->right)) &&
-        (l->type == ATOM_BROADCAST || (binary && r->type == ATOM_BROADCAST)))
+    expr *r = batch_children(p, nodes, k, true, first);
+    if (r == NULL) return NULL;
+    if ((l->type == ATOM_BROADCAST || r->type == ATOM_BROADCAST) &&
+        is_repeated_scalar(l, first->left) && is_repeated_scalar(r, first->right))
     {
         return new_broadcast(first, 1, k); /* constants alone stay one constant */
     }
-    if (binary && (l->var_id == NOT_A_VARIABLE || r->var_id != NOT_A_VARIABLE))
+    if (l->var_id == NOT_A_VARIABLE || r->var_id != NOT_A_VARIABLE)
     {
         l = as_shape(l, r->d1, r->d2); /* a bare variable keeps its shape */
     }
-    else if (binary)
+    else
     {
         r = as_shape(r, l->d1, l->d2);
     }
-    return rebuild(first, l, r);
+    return build(l, r);
 }
 
 /* Entries of one node: a single gather, or the node itself */
@@ -316,13 +292,12 @@ static expr *concat_sums(Pass *p, expr **nodes, int k)
     expr *first_child = nodes[0]->left;
     for (int j = 0; j < k; j++)
     {
-        if (((sum_expr *) nodes[j])->axis != -1 ||
-            !same_shape(nodes[j]->left, first_child))
+        if (((sum_expr *) nodes[j])->axis != -1)
         {
             return NULL;
         }
     }
-    expr *z = concat_children(p, nodes, k, false);
+    expr *z = batch_children(p, nodes, k, false, first_child);
     return z == NULL ? NULL : new_sum(as_shape(z, first_child->size, k), 0);
 }
 
@@ -355,13 +330,13 @@ static expr *concat_const_mults(Pass *p, expr **nodes, int k)
             memcpy(values + j * n, param->value, n * sizeof(double));
         }
     }
-    expr *z = concat_children(p, nodes, k, false);
+    expr *z = batch_children(p, nodes, k, false, nodes[0]);
     if (z == NULL)
     {
         sp_free(values);
         return NULL;
     }
-    if (z->type == ATOM_BROADCAST && is_repeated_scalar(z, nodes[0]->left) &&
+    if (broadcasts_scalar(z, nodes[0]->left) &&
         repeats_value(values, z->size, values))
     {
         sp_free(values);
@@ -377,42 +352,56 @@ static expr *vec_apply_rule(Pass *p, expr **nodes, int k)
     expr *first = nodes[0];
     /* Each matching input contributes one whole block to an int-sized result. */
     if (first->size == 0 || (int64_t) k * first->size > INT_MAX) return NULL;
-    bool all_one_node = true, all_same_atom = true;
+    bool all_one_node = true;
     for (int j = 1; j < k; j++)
     {
+        if (nodes[j]->type != first->type || !same_shape(nodes[j], first))
+            return NULL;
         all_one_node = all_one_node && nodes[j] == first;
-        all_same_atom = all_same_atom && same_atom_and_shape(nodes[j], first);
     }
     if (all_one_node)
     {
         /* Repeat the same flat block as k columns (also covers scalars). */
         return new_broadcast(as_shape(first, first->size, 1), first->size, k);
     }
-    if (!all_same_atom)
-    {
-        return NULL;
-    }
     switch (first->type)
     {
         case ATOM_ADD:
+            return batch_binary(p, nodes, k, new_add);
         case ATOM_MULTIPLY:
+            return batch_binary(p, nodes, k, new_elementwise_mult);
         case ATOM_NEG:
+            return batch_unary(p, nodes, k, new_neg);
         case ATOM_ASINH:
+            return batch_unary(p, nodes, k, new_asinh);
         case ATOM_ATAN:
+            return batch_unary(p, nodes, k, new_atan);
         case ATOM_ATANH:
+            return batch_unary(p, nodes, k, new_atanh);
         case ATOM_COS:
+            return batch_unary(p, nodes, k, new_cos);
         case ATOM_ENTR:
+            return batch_unary(p, nodes, k, new_entr);
         case ATOM_EXP:
+            return batch_unary(p, nodes, k, new_exp);
         case ATOM_LOG:
+            return batch_unary(p, nodes, k, new_log);
         case ATOM_LOGISTIC:
+            return batch_unary(p, nodes, k, new_logistic);
         case ATOM_NORMAL_CDF:
+            return batch_unary(p, nodes, k, new_normal_cdf);
         case ATOM_POWER:
+            return batch_power(p, nodes, k);
         case ATOM_SIN:
+            return batch_unary(p, nodes, k, new_sin);
         case ATOM_SINH:
+            return batch_unary(p, nodes, k, new_sinh);
         case ATOM_TAN:
+            return batch_unary(p, nodes, k, new_tan);
         case ATOM_TANH:
+            return batch_unary(p, nodes, k, new_tanh);
         case ATOM_XEXP:
-            return concat_elementwise(p, nodes, k);
+            return batch_unary(p, nodes, k, new_xexp);
         case ATOM_INDEX:
             return concat_index(nodes, k);
         case ATOM_PARAMETER:
