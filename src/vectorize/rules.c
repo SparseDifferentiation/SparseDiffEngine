@@ -17,10 +17,12 @@
  */
 #include "atoms/bivariate_full_dom.h"
 #include "atoms/elementwise_full_dom.h"
+#include "sparsediff_linalg/tracked_alloc.h"
 #include "subexpr.h"
 #include "vectorize.h"
 #include "vectorize_internal.h"
 #include <stdlib.h>
+#include <string.h>
 
 /* The rules: how k nodes of one kind become one node. vec_try_concat, at the
    end, picks the rule for a group of nodes. A new kind of atom is supported by

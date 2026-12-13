@@ -732,7 +732,7 @@ const char *test_vectorize_coupled_recurrence(void)
     return 0;
 }
 
-/* terms nested deeper than vec_concat recurses (MAX_CONCAT_DEPTH in concat.c, 1000):
+/* terms nested deeper than vec_concat recurses (MAX_CONCAT_DEPTH in pass.c, 1000):
    the top of each term is vectorized and the rest is concatenated. Not much
    deeper, since the engine's own recursion needs about 4 kB of stack per level
    under AddressSanitizer. */

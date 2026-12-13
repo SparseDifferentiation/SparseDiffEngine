@@ -15,12 +15,154 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+#include "sparsediff_linalg/tracked_alloc.h"
 #include "subexpr.h"
 #include "vectorize.h"
 #include "vectorize_internal.h"
+#include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
-/* The pass over the graph: which nodes to merge (vectorize_exprs). */
+/* The pass over the graph: which nodes to merge (vectorize_exprs), and the
+   concatenation of the nodes it merges (vec_concat). */
+
+/* ------------------------------------------------------------------------
+   The pass state: info[node->pass_id] for every node under the roots,
+   numbered children first. The pass holds a reference to these nodes, to
+   their replacements and to every concatenation, so nothing is freed while it runs.
+   ------------------------------------------------------------------------ */
+typedef struct
+{
+    expr *node;
+    expr *replacement; /* the node's replacement (itself until it is rewritten) */
+    uint64_t sig;      /* structure of the subtree: equal for isomorphic nodes */
+    uint64_t sources;  /* the nodes that the subtree's index nodes read from */
+    int n_parents;     /* references from other nodes' children, and from roots */
+    int first_memo; /* 1 + index of the last concatenation built with this node first
+                     */
+    bool in_parent_chain; /* an add that is part of its only parent's chain */
+} Node_info;
+
+typedef struct
+{
+    expr **nodes; /* a copy of the k nodes */
+    int k;
+    expr *concat;
+    int next; /* 1 + index of the next concatenation with the same first node */
+} Concat_memo;
+
+struct Pass
+{
+    Node_info *info; /* 1-based: the nodes under the roots, then nodes of the pass */
+    int n_info, cap_info;
+    Concat_memo *memo;
+    int n_memo, cap_memo;
+    int depth; /* of the recursion in vec_concat */
+};
+
+/* room for element n of the array v */
+static inline void *grow(void *v, int n, int *cap, size_t size)
+{
+    if (n < *cap)
+    {
+        return v;
+    }
+    *cap = 2 * n + 64;
+    return sp_realloc(v, *cap * size);
+}
+#define PUSH(v, n, cap, x) ((v) = grow(v, n, &(cap), sizeof *(v)), (v)[(n)++] = (x))
+
+/* give node the next number and a fresh Node_info */
+static inline Node_info *add_info(Pass *p, expr *node)
+{
+    p->info =
+        (Node_info *) grow(p->info, p->n_info + 1, &p->cap_info, sizeof(Node_info));
+    node->pass_id = ++p->n_info;
+    Node_info *info = &p->info[p->n_info];
+    memset(info, 0, sizeof(Node_info));
+    info->node = info->replacement = node;
+    return info;
+}
+
+/* ------------------------------------------------------------------------
+   Concatenation
+   ------------------------------------------------------------------------ */
+
+/* vec_concat: what is the same for every kind of node. Look up a concatenation built
+   before, try the rules (rules.c), fall back to an hstack, and remember the
+   result. */
+
+/* vec_concat recurses down the terms; below this depth it hstacks what is left */
+#define MAX_CONCAT_DEPTH 1000
+
+/* The concatenation of these k nodes, if it was built before. They are remembered
+   in a list under their first node. */
+static expr *find_concat(Pass *p, expr **nodes, int k)
+{
+    if (nodes[0]->pass_id == 0)
+    {
+        return NULL; /* a node the pass created, not yet in a concatenation */
+    }
+    int entry = p->info[nodes[0]->pass_id].first_memo;
+    while (entry > 0)
+    {
+        Concat_memo *memo = &p->memo[entry - 1];
+        if (memo->k == k && memcmp(memo->nodes, nodes, k * sizeof(expr *)) == 0)
+        {
+            return memo->concat;
+        }
+        entry = memo->next;
+    }
+    return NULL;
+}
+
+/* Remember z as the concatenation of these k nodes; the pass holds a reference to it
+ */
+static void remember_concat(Pass *p, expr **nodes, int k, expr *z)
+{
+    if (nodes[0]->pass_id == 0)
+    {
+        add_info(p, nodes[0]);
+    }
+    Node_info *first = &p->info[nodes[0]->pass_id];
+    Concat_memo memo = {(expr **) sp_malloc(k * sizeof(expr *)), k, z,
+                        first->first_memo};
+    memcpy(memo.nodes, nodes, k * sizeof(expr *));
+    expr_retain(z);
+    PUSH(p->memo, p->n_memo, p->cap_memo, memo);
+    first->first_memo = p->n_memo;
+}
+
+/* Each concatenation is built once, so shared subexpressions stay shared and the
+   work follows the DAG, not its expansion */
+expr *vec_concat(Pass *p, expr **nodes, int k)
+{
+    if (k == 1)
+    {
+        return nodes[0];
+    }
+    expr *z = find_concat(p, nodes, k);
+    if (z != NULL)
+    {
+        return z;
+    }
+    p->depth++;
+    if (p->depth <= MAX_CONCAT_DEPTH)
+    {
+        z = vec_try_concat(p, nodes, k);
+    }
+    p->depth--;
+    if (z == NULL)
+    {
+        z = new_hstack(nodes, k, nodes[0]->n_vars);
+    }
+    remember_concat(p, nodes, k, z);
+    return z;
+}
+
+/* ------------------------------------------------------------------------
+   The pass
+   ------------------------------------------------------------------------ */
 
 /* The children the pass walks: an hstack's args, else left and right */
 static int n_child_slots(const expr *node)
