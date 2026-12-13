@@ -483,6 +483,7 @@ int main(void)
     mu_run_test(test_vectorize_problem_constraints, tests_run);
     mu_run_test(test_vectorize_many_small_arrays, tests_run);
     mu_run_test(test_vectorize_loop_invariant, tests_run);
+    mu_run_test(test_vectorize_signed_zero_coefficients, tests_run);
     mu_run_test(test_vectorize_shared_subexpression, tests_run);
     mu_run_test(test_vectorize_coupled_recurrence, tests_run);
     mu_run_test(test_vectorize_deep_terms, tests_run);
@@ -490,6 +491,7 @@ int main(void)
     mu_run_test(test_vectorize_roots_under_a_replaced_node, tests_run);
     mu_run_test(test_vectorize_two_concats_one_leader, tests_run);
     mu_run_test(test_vectorize_duplicate_roots, tests_run);
+    mu_run_test(test_vectorize_oversized_batch, tests_run);
     mu_run_test(test_vectorize_min_group, tests_run);
     mu_run_test(test_vectorize_vector_terms, tests_run);
     mu_run_test(test_vectorize_few_entries_of_large_arrays, tests_run);

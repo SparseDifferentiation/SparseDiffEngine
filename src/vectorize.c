@@ -21,6 +21,7 @@
 #include "atoms/elementwise_full_dom.h"
 #include "sparsediff_linalg/tracked_alloc.h"
 #include "subexpr.h"
+#include <limits.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -49,14 +50,16 @@ typedef struct
 typedef struct
 {
     Node_info *info; /* input nodes, indexed by pass_id (1-based) */
-    int n_info, cap_info;
+    int n_info;
+    size_t cap_info;
     Concat_memo *memo;
-    int n_memo, cap_memo;
+    int n_memo;
+    size_t cap_memo;
     int depth;
 } Pass;
 
 /* room for element n of the array v */
-static inline void *grow(void *v, int n, int *cap, size_t size)
+static inline void *grow(void *v, size_t n, size_t *cap, size_t size)
 {
     if (n < *cap)
     {
@@ -90,9 +93,14 @@ static expr *vectorize_group(Pass *p, expr **nodes, int k);
 /* vec_apply_rule selects a rule for building one vector expression from a
    group of nodes. Add rules for new atom types here. */
 
+static bool same_shape(const expr *a, const expr *b)
+{
+    return a->d1 == b->d1 && a->d2 == b->d2;
+}
+
 static bool same_atom_and_shape(const expr *a, const expr *b)
 {
-    if (a->type != b->type || a->d1 != b->d1 || a->d2 != b->d2)
+    if (a->type != b->type || !same_shape(a, b))
     {
         return false;
     }
@@ -101,10 +109,16 @@ static bool same_atom_and_shape(const expr *a, const expr *b)
            ((const power_expr *) a)->p == ((const power_expr *) b)->p;
 }
 
-static bool same_shape(const expr *a, const expr *b)
+/* Broadcasting one constant must preserve every lane, including the sign of zero. */
+static bool repeats_value(const double *values, int n, const double *value)
 {
-    return a->d1 == b->d1 && a->d2 == b->d2;
+    for (int i = 0; i < n; i++)
+    {
+        if (memcmp(&values[i], value, sizeof(double)) != 0) return false;
+    }
+    return true;
 }
+
 /* Is z, a concatenation whose first node is c, the same scalar k times? An atom over
    such operands is computed once and repeated (loop invariants). */
 static bool is_repeated_scalar(const expr *z, const expr *c)
@@ -114,18 +128,8 @@ static bool is_repeated_scalar(const expr *z, const expr *c)
     {
         return z->left == c;
     }
-    if (!is_constant(z) || !is_constant(c))
-    {
-        return false;
-    }
-    for (int i = 0; i < z->size; i++)
-    {
-        if (z->value[i] != c->value[0])
-        {
-            return false;
-        }
-    }
-    return true;
+    return is_constant(z) && is_constant(c) &&
+           repeats_value(z->value, z->size, c->value);
 }
 
 /* concatenation of the nodes' left children, or of their right children */
@@ -240,6 +244,7 @@ static expr *gather(expr **nodes, int k)
    cover an eighth of that node. */
 static expr *concat_index(expr **nodes, int k)
 {
+    const int coverage_denominator = 8;
     expr **pieces = (expr **) sp_malloc(k * sizeof(expr *));
     int n_pieces = 0;
     for (int i = 0, j; i < k; i = j)
@@ -251,7 +256,8 @@ static expr *concat_index(expr **nodes, int k)
             j++;
         }
         int run = j - i;
-        bool covers_enough = 8 * run * nodes[i]->size >= nodes[i]->left->size;
+        int64_t entries = (int64_t) run * nodes[i]->size;
+        bool covers_enough = entries * coverage_denominator >= nodes[i]->left->size;
         if (run == k || covers_enough)
         {
             pieces[n_pieces++] = gather(nodes + i, run);
@@ -325,16 +331,13 @@ static expr *concat_const_mults(Pass *p, expr **nodes, int k)
 {
     bool scalar = nodes[0]->type == ATOM_SCALAR_MULT;
     int n = nodes[0]->size;
-    int param_size = n;
-    if (scalar)
-    {
-        param_size = 1;
-    }
+    int param_size = scalar ? 1 : n;
     double *values = (double *) sp_malloc(k * n * sizeof(double));
     for (int j = 0; j < k; j++)
     {
-        /* scalar_mult and vector_mult have the same layout */
-        expr *param = ((scalar_mult_expr *) nodes[j])->param_source;
+        const expr *param =
+            scalar ? ((const scalar_mult_expr *) nodes[j])->param_source
+                   : ((const vector_mult_expr *) nodes[j])->param_source;
         if (!is_constant(param) || param->size != param_size)
         {
             sp_free(values);
@@ -358,20 +361,22 @@ static expr *concat_const_mults(Pass *p, expr **nodes, int k)
         sp_free(values);
         return NULL;
     }
-    expr *coef = new_parameter(z->d1, z->d2, PARAM_FIXED, z->n_vars, values);
-    sp_free(values);
     if (z->type == ATOM_BROADCAST && is_repeated_scalar(z, nodes[0]->left) &&
-        is_repeated_scalar(coef, ((scalar_mult_expr *) nodes[0])->param_source))
+        repeats_value(values, z->size, values))
     {
-        free_expr(coef);
+        sp_free(values);
         return new_broadcast(nodes[0], 1, k);
     }
+    expr *coef = new_parameter(z->d1, z->d2, PARAM_FIXED, z->n_vars, values);
+    sp_free(values);
     return new_vector_mult(coef, z);
 }
 
 static expr *vec_apply_rule(Pass *p, expr **nodes, int k)
 {
     expr *first = nodes[0];
+    /* Each matching input contributes one whole block to an int-sized result. */
+    if (first->size == 0 || (int64_t) k * first->size > INT_MAX) return NULL;
     bool all_one_node = true, all_same_atom = true;
     for (int j = 1; j < k; j++)
     {
@@ -535,7 +540,8 @@ static void record_node(Pass *p, expr *node)
 static void number_nodes(Pass *p, expr *root)
 {
     expr **stack = NULL;
-    int n = 0, cap = 0;
+    int n = 0;
+    size_t cap = 0;
     PUSH(stack, n, cap, root);
     while (n > 0)
     {
@@ -579,7 +585,7 @@ static void redirect_to_replacement(Pass *p, expr **slot)
 }
 
 /* Merge large enough runs when a rule applies; keep the other nodes as given. */
-static int concat_runs(Pass *p, expr **nodes, const uint64_t *group, int n)
+static int vectorize_runs(Pass *p, expr **nodes, const uint64_t *group, int n)
 {
     int n_out = 0;
     for (int start = 0, end; start < n; start = end)
@@ -611,32 +617,18 @@ static int concat_runs(Pass *p, expr **nodes, const uint64_t *group, int n)
 
 typedef struct
 {
-    uint64_t sig, sources;
-    uint64_t group; /* set by group_terms */
+    uint64_t key; /* structural signature until group_terms assigns a group ID */
+    uint64_t sources;
     int pos;
     expr *node;
 } Chain_term;
 
-static int by_sig_sources_pos(const void *pa, const void *pb)
+static int by_key_sources_pos(const void *pa, const void *pb)
 {
     const Chain_term *a = (const Chain_term *) pa, *b = (const Chain_term *) pb;
-    if (a->sig != b->sig)
+    if (a->key != b->key)
     {
-        return a->sig < b->sig ? -1 : 1;
-    }
-    if (a->sources != b->sources)
-    {
-        return a->sources < b->sources ? -1 : 1;
-    }
-    return a->pos - b->pos;
-}
-
-static int by_group_sources_pos(const void *pa, const void *pb)
-{
-    const Chain_term *a = (const Chain_term *) pa, *b = (const Chain_term *) pb;
-    if (a->group != b->group)
-    {
-        return a->group < b->group ? -1 : 1;
+        return a->key < b->key ? -1 : 1;
     }
     if (a->sources != b->sources)
     {
@@ -668,7 +660,8 @@ static Chain_term *collect_chain_terms(Pass *p, expr *head, int *n_terms)
 {
     expr ***stack = NULL;
     Chain_term *terms = NULL;
-    int n_stack = 0, cap_stack = 0, n = 0, cap = 0;
+    int n_stack = 0, n = 0;
+    size_t cap_stack = 0, cap = 0;
     PUSH(stack, n_stack, cap_stack, &head->right);
     PUSH(stack, n_stack, cap_stack, &head->left);
     while (n_stack > 0)
@@ -687,7 +680,7 @@ static Chain_term *collect_chain_terms(Pass *p, expr *head, int *n_terms)
             continue; /* the `total = 0` a loop starts from */
         }
         terms = (Chain_term *) grow(terms, n, &cap, sizeof(Chain_term));
-        terms[n].sig = info.sig;
+        terms[n].key = info.sig;
         terms[n].sources = info.sources;
         terms[n].pos = n;
         terms[n++].node = *slot;
@@ -703,12 +696,12 @@ static Chain_term *collect_chain_terms(Pass *p, expr *head, int *n_terms)
    first term, which keeps the order of the sum independent of hash values. */
 static void group_terms(Chain_term *terms, int n)
 {
-    qsort(terms, n, sizeof(Chain_term), by_sig_sources_pos);
+    qsort(terms, n, sizeof(Chain_term), by_key_sources_pos);
     for (int sig_start = 0, sig_end; sig_start < n; sig_start = sig_end)
     {
         /* [sig_start, sig_end): the terms of one signature */
         sig_end = sig_start + 1;
-        while (sig_end < n && terms[sig_end].sig == terms[sig_start].sig)
+        while (sig_end < n && terms[sig_end].key == terms[sig_start].key)
         {
             sig_end++;
         }
@@ -730,19 +723,19 @@ static void group_terms(Chain_term *terms, int n)
             }
             for (int i = src_start; i < src_end; i++)
             {
-                terms[i].group =
+                terms[i].key =
                     own_group ? (uint64_t) terms[src_start].pos : (uint64_t) n;
             }
         }
         for (int i = sig_start; i < sig_end; i++)
         {
-            if (terms[i].group == (uint64_t) n)
+            if (terms[i].key == (uint64_t) n)
             {
-                terms[i].group = (uint64_t) rest_pos;
+                terms[i].key = (uint64_t) rest_pos;
             }
         }
     }
-    qsort(terms, n, sizeof(Chain_term), by_group_sources_pos);
+    qsort(terms, n, sizeof(Chain_term), by_key_sources_pos);
 }
 
 /* A chain of adds: every large enough group of isomorphic terms becomes the
@@ -762,11 +755,18 @@ static expr *rewrite_chain(Pass *p, expr *head)
     for (int i = 0; i < n; i++)
     {
         nodes[i] = terms[i].node;
-        group[i] = terms[i].group;
+        group[i] = terms[i].key;
     }
-    int n_out = concat_runs(p, nodes, group, n);
-    expr *sum = head;
-    for (int i = 0; i < n_out && n_out < n; i++)
+    sp_free(terms);
+    int n_out = vectorize_runs(p, nodes, group, n);
+    sp_free(group);
+    if (n_out == n)
+    {
+        sp_free(nodes);
+        return head;
+    }
+    expr *sum = NULL;
+    for (int i = 0; i < n_out; i++)
     {
         /* a term has the chain's size; a concatenation of k terms has k times that
          */
@@ -784,9 +784,7 @@ static expr *rewrite_chain(Pass *p, expr *head)
         }
         sum = i > 0 ? new_add(sum, z) : z;
     }
-    sp_free(group);
     sp_free(nodes);
-    sp_free(terms);
     return sum;
 }
 
@@ -803,7 +801,7 @@ static expr *rewrite_hstack(Pass *p, expr *node)
         redirect_to_replacement(p, &hs->args[i]);
         pieces[i] = hs->args[i];
     }
-    int n_out = concat_runs(p, pieces, sig, n);
+    int n_out = vectorize_runs(p, pieces, sig, n);
     for (int i = 0; i < n_out && n_out < n; i++)
     {
         pieces[i] = as_shape(pieces[i], node->d1, pieces[i]->size / node->d1);
@@ -878,14 +876,15 @@ int vectorize_exprs(expr **roots, int n_roots, int n_separate)
     }
 
     /* the roots; those after the first n_separate are a concatenation */
-    uint64_t *sig = (uint64_t *) sp_malloc((n_roots + 1) * sizeof(uint64_t));
+    uint64_t *sig =
+        (uint64_t *) sp_malloc(((size_t) n_roots + 1) * sizeof(uint64_t));
     for (int i = 0; i < n_roots; i++)
     {
         sig[i] = p.info[roots[i]->pass_id].sig;
         roots[i] = p.info[roots[i]->pass_id].replacement;
     }
-    int n_out = n_separate + concat_runs(&p, roots + n_separate, sig + n_separate,
-                                         n_roots - n_separate);
+    int n_out = n_separate + vectorize_runs(&p, roots + n_separate, sig + n_separate,
+                                            n_roots - n_separate);
     sp_free(sig);
 
     /* the caller's references to the new roots; then the pass drops its own,

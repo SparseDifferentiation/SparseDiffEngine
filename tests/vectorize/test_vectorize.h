@@ -13,6 +13,7 @@
 #include "subexpr.h"
 #include "test_helpers.h"
 #include "vectorize.h"
+#include <limits.h>
 #include <math.h>
 #include <stdlib.h>
 
@@ -725,6 +726,30 @@ const char *test_vectorize_loop_invariant(void)
     return 0;
 }
 
+const char *test_vectorize_signed_zero_coefficients(void)
+{
+    const int n = VECTORIZE_MIN_GROUP;
+    double u[] = {1.0};
+    for (int scalar = 0; scalar <= 1; scalar++)
+    {
+        expr *x = new_variable(1, 1, 0, 1), *args[VECTORIZE_MIN_GROUP];
+        for (int i = 0; i < n; i++)
+        {
+            expr *a = vt_cst(i % 2 ? -0.0 : 0.0, 1);
+            args[i] = scalar ? new_scalar_mult(a, x) : new_vector_mult(a, x);
+        }
+        expr *v = vt_vectorize(new_hstack(args, n, 1));
+        v->forward(v, u);
+        for (int i = 0; i < n; i++)
+        {
+            mu_assert("each product keeps its coefficient's zero sign",
+                      v->value[i] == 0.0 && !!signbit(v->value[i]) == i % 2);
+        }
+        free_expr(v);
+    }
+    return 0;
+}
+
 /* e_i * sin(e_i) with e_i = exp(x_i): the two uses of e_i stay one node, so
    exp is evaluated once */
 const char *test_vectorize_shared_subexpression(void)
@@ -949,6 +974,30 @@ const char *test_vectorize_duplicate_roots(void)
     mu_assert("both rows", fabs(prob->constraint_values[0] - expected) < 1e-12 &&
                                fabs(prob->constraint_values[1] - expected) < 1e-12);
     free_problem(prob);
+    return 0;
+}
+
+/* Reusing a single block keeps the input small even when concatenation cannot fit.
+ */
+const char *test_vectorize_oversized_batch(void)
+{
+    const int n = 8192, block_size = INT_MAX / n + 1;
+    expr *x = new_variable(block_size, 1, 0, block_size);
+    expr **roots = (expr **) malloc(n * sizeof(expr *));
+    for (int i = 0; i < n; i++)
+    {
+        roots[i] = x;
+        expr_retain(x);
+    }
+    int n_out = vectorize_exprs(roots, n, 0);
+    mu_assert("oversized batch kept separate", n_out == n);
+    for (int i = 0; i < n; i++)
+    {
+        mu_assert("original block retained", roots[i] == x);
+        free_expr(roots[i]); /* returned reference */
+        free_expr(x);        /* input reference */
+    }
+    free(roots);
     return 0;
 }
 
