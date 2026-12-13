@@ -143,9 +143,9 @@ const char *test_vectorize_zero_start(void)
     free_expr(v);
 
     /* a zero in a chain that is not rewritten stays where it is */
-    expr *small = new_add(vt_cst(0.0, n), new_exp(vt_idx(x, 0)));
-    v = vt_vectorize(small);
-    mu_assert("short chain is unchanged", v == small);
+    expr *small_expr = new_add(vt_cst(0.0, n), new_exp(vt_idx(x, 0)));
+    v = vt_vectorize(small_expr);
+    mu_assert("short chain is unchanged", v == small_expr);
     free_expr(v);
     free_expr(x);
     return 0;
