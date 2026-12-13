@@ -1053,18 +1053,23 @@ const char *test_vectorize_vector_terms(void)
     int k = 9, m = 3, n = 27, ok;
     double u[27];
     vt_fill_u(u, n);
-    expr *x = new_variable(n, 1, 0, n);
-    expr *terms[9];
-    for (int i = 0; i < k; i++)
+    for (int column = 0; column <= 1; column++)
     {
-        int idx[3] = {3 * i, 3 * i + 1, 3 * i + 2};
-        terms[i] = new_cos(new_index(x, m, 1, idx, m));
+        int rows = column ? m : 1, cols = column ? 1 : m;
+        expr *x = new_variable(n, 1, 0, n), *terms[9];
+        for (int i = 0; i < k; i++)
+        {
+            int idx[3] = {3 * i, 3 * i + 1, 3 * i + 2};
+            terms[i] = new_cos(new_index(x, rows, cols, idx, m));
+        }
+        expr *v = vt_check(vt_chain(terms, k), u, &ok);
+        mu_assert("vector terms numeric", ok);
+        mu_assert("vector terms keep their shape", v->d1 == rows && v->d2 == cols);
+        mu_assert("only column terms need a reshape around the sum",
+                  column ? v->type == ATOM_RESHAPE && v->left->type == ATOM_SUM
+                         : v->type == ATOM_SUM);
+        free_expr(v);
     }
-    expr *v = vt_check(vt_chain(terms, k), u, &ok);
-    mu_assert("vector terms numeric", ok);
-    mu_assert("vector terms keep their shape", v->d1 == m && v->d2 == 1);
-    mu_assert("vector terms are merged", v->type != ATOM_ADD);
-    free_expr(v);
     return 0;
 }
 

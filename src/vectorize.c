@@ -71,21 +71,6 @@ static inline void *grow(void *v, size_t n, size_t *cap, size_t size)
 }
 #define PUSH(v, n, cap, x) ((v) = grow(v, n, &(cap), sizeof *(v)), (v)[(n)++] = (x))
 
-#define MAX_CONCAT_DEPTH 1000
-
-/* A constant leaf: a parameter that is not updatable. */
-static inline bool is_constant(const expr *node)
-{
-    return node->type == ATOM_PARAMETER &&
-           ((const parameter_expr *) node)->param_id == PARAM_FIXED;
-}
-
-/* z, as a node of shape (d1, d2) */
-static inline expr *as_shape(expr *z, int d1, int d2)
-{
-    return z->d1 == d1 && z->d2 == d2 ? z : new_reshape(z, d1, d2);
-}
-
 /* Return the vector expression when a rule matches, or NULL to leave the group
    unmerged. The pass owns the result; its flat column-major entries are the
    concatenation of the inputs in order. */
@@ -94,6 +79,38 @@ static expr *vectorize_group(Pass *p, expr **nodes, int k);
 static bool same_shape(const expr *a, const expr *b)
 {
     return a->d1 == b->d1 && a->d2 == b->d2;
+}
+
+/* z, as a node of shape (d1, d2) */
+static inline expr *as_shape(expr *z, int d1, int d2)
+{
+    return z->d1 == d1 && z->d2 == d2 ? z : new_reshape(z, d1, d2);
+}
+
+/* Batch one operand, provided all its blocks have the expected shape. */
+static expr *batch_children(Pass *p, expr **nodes, int k, bool right,
+                            const expr *shape)
+{
+    expr **children = (expr **) sp_malloc(k * sizeof(expr *));
+    for (int j = 0; j < k; j++)
+    {
+        children[j] = right ? nodes[j]->right : nodes[j]->left;
+        if (!same_shape(children[j], shape))
+        {
+            sp_free(children);
+            return NULL;
+        }
+    }
+    expr *z = vectorize_group(p, children, k);
+    sp_free(children);
+    return z;
+}
+
+/* A constant leaf: a parameter that is not updatable. */
+static inline bool is_constant(const expr *node)
+{
+    return node->type == ATOM_PARAMETER &&
+           ((const parameter_expr *) node)->param_id == PARAM_FIXED;
 }
 
 /* Broadcasting one constant must preserve every lane, including the sign of zero. */
@@ -117,25 +134,6 @@ static bool is_repeated_scalar(const expr *z, const expr *c)
     return broadcasts_scalar(z, c) ||
            (c->size == 1 && is_constant(z) && is_constant(c) &&
             repeats_value(z->value, z->size, c->value));
-}
-
-/* Batch one operand, provided all its blocks have the expected shape. */
-static expr *batch_children(Pass *p, expr **nodes, int k, bool right,
-                            const expr *shape)
-{
-    expr **children = (expr **) sp_malloc(k * sizeof(expr *));
-    for (int j = 0; j < k; j++)
-    {
-        children[j] = right ? nodes[j]->right : nodes[j]->left;
-        if (!same_shape(children[j], shape))
-        {
-            sp_free(children);
-            return NULL;
-        }
-    }
-    expr *z = vectorize_group(p, children, k);
-    sp_free(children);
-    return z;
 }
 
 typedef expr *(*unary_constructor)(expr *child);
@@ -416,6 +414,8 @@ static expr *vec_apply_rule(Pass *p, expr **nodes, int k)
     }
 }
 
+#define MAX_CONCAT_DEPTH 1000
+
 /* Reuse successful rewrites so a shared input group stays shared in the result. */
 static expr *vectorize_group(Pass *p, expr **nodes, int k)
 {
@@ -560,19 +560,6 @@ static void number_nodes(Pass *p, expr *root)
     sp_free(stack);
 }
 
-/* point a child slot at the child's replacement */
-static void redirect_to_replacement(Pass *p, expr **slot)
-{
-    expr *old = *slot;
-    if (old == NULL || p->info[old->pass_id].replacement == old)
-    {
-        return;
-    }
-    *slot = p->info[old->pass_id].replacement;
-    expr_retain(*slot);
-    free_expr(old); /* drops the slot's reference; the pass still holds old */
-}
-
 /* Merge large enough runs when a rule applies; keep the other nodes as given. */
 static int vectorize_runs(Pass *p, expr **nodes, const uint64_t *group, int n)
 {
@@ -640,6 +627,18 @@ static bool is_zero_constant(const expr *node)
         }
     }
     return true;
+}
+
+/* Transfer this parent edge's reference; the pass still holds the old node. */
+static void redirect_to_replacement(const Pass *p, expr **slot)
+{
+    expr *old = *slot;
+    if (old == NULL) return;
+    expr *replacement = p->info[old->pass_id].replacement;
+    if (replacement == old) return;
+    expr_retain(replacement);
+    *slot = replacement;
+    free_expr(old);
 }
 
 /* The terms of the chain under head (its children that are not inner adds),
@@ -769,7 +768,7 @@ static expr *rewrite_chain(Pass *p, expr *head)
         {
             /* the sum of the blocks, as a node of the blocks' shape */
             z = new_sum(as_shape(z, head->size, k), 1);
-            z = new_reshape(z, head->d1, head->d2);
+            z = as_shape(z, head->d1, head->d2);
         }
         sum = i > 0 ? new_add(sum, z) : z;
     }
