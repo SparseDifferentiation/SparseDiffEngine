@@ -78,16 +78,8 @@ static expr *concat_children(Pass *p, expr **nodes, int k, bool right)
     return z;
 }
 
-/* The atoms that act on each entry on its own: add, multiply, neg and the
-   univariate atoms built on new_elementwise (cos, exp, log, power, ...) */
-static bool is_elementwise(const expr *f)
-{
-    return f->type == ATOM_ADD || f->type == ATOM_MULTIPLY || f->type == ATOM_NEG ||
-           f->jacobian_init_impl == jacobian_init_elementwise;
-}
-
 /* A new node of f's atom, with f's attributes, over other children; right is
-   NULL for a unary atom. f must be elementwise. */
+   NULL for a unary atom. vec_apply_rule selects the supported types. */
 static expr *rebuild(const expr *f, expr *left, expr *right)
 {
     switch (f->type)
@@ -332,25 +324,37 @@ expr *vec_apply_rule(Pass *p, expr **nodes, int k)
     {
         return NULL;
     }
-    if (is_elementwise(first))
+    switch (first->type)
     {
-        return concat_elementwise(p, nodes, k);
+        case ATOM_ADD:
+        case ATOM_MULTIPLY:
+        case ATOM_NEG:
+        case ATOM_ASINH:
+        case ATOM_ATAN:
+        case ATOM_ATANH:
+        case ATOM_COS:
+        case ATOM_ENTR:
+        case ATOM_EXP:
+        case ATOM_LOG:
+        case ATOM_LOGISTIC:
+        case ATOM_NORMAL_CDF:
+        case ATOM_POWER:
+        case ATOM_SIN:
+        case ATOM_SINH:
+        case ATOM_TAN:
+        case ATOM_TANH:
+        case ATOM_XEXP:
+            return concat_elementwise(p, nodes, k);
+        case ATOM_INDEX:
+            return concat_index(nodes, k);
+        case ATOM_PARAMETER:
+            return concat_constants(nodes, k);
+        case ATOM_SUM:
+            return concat_sums(p, nodes, k);
+        case ATOM_SCALAR_MULT:
+        case ATOM_VECTOR_MULT:
+            return concat_const_mults(p, nodes, k);
+        default:
+            return NULL;
     }
-    if (first->type == ATOM_INDEX)
-    {
-        return concat_index(nodes, k);
-    }
-    if (is_constant(first))
-    {
-        return concat_constants(nodes, k);
-    }
-    if (first->type == ATOM_SUM)
-    {
-        return concat_sums(p, nodes, k);
-    }
-    if (first->type == ATOM_SCALAR_MULT || first->type == ATOM_VECTOR_MULT)
-    {
-        return concat_const_mults(p, nodes, k);
-    }
-    return NULL;
 }

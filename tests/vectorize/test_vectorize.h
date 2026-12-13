@@ -306,6 +306,29 @@ const char *test_vectorize_power_mismatch(void)
     return 0;
 }
 
+const char *test_vectorize_unknown_elementwise(void)
+{
+    enum
+    {
+        n = VECTORIZE_MIN_GROUP
+    };
+    double u[n] = {0};
+    expr *x = new_variable(n, 1, 0, n), *terms[n];
+    for (int i = 0; i < n; i++)
+    {
+        expr *xi = vt_idx(x, i);
+        terms[i] = i % 2 ? new_sin(xi) : new_cos(xi);
+        /* Stand-ins for two unregistered atoms with different callbacks. */
+        terms[i]->type = ATOM_UNKNOWN;
+    }
+    int ok;
+    expr *v = vt_check(vt_chain(terms, n), u, &ok);
+    mu_assert("unknown atoms keep their own functions", ok);
+    mu_assert("unknown atoms stay unmerged", v->type == ATOM_ADD);
+    free_expr(v);
+    return 0;
+}
+
 /* a non-stackable op inside the loop: cos(quad_form(x[i:i+2])) */
 const char *test_vectorize_unsupported_child(void)
 {
