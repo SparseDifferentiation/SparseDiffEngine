@@ -675,11 +675,9 @@ static Chain_term *collect_chain_terms(Pass *p, expr *head, int *n_terms)
         {
             continue; /* the `total = 0` a loop starts from */
         }
-        terms = (Chain_term *) grow(terms, n, &cap, sizeof(Chain_term));
-        terms[n].key = info.sig;
-        terms[n].sources = info.sources;
-        terms[n].pos = n;
-        terms[n++].node = *slot;
+        Chain_term term = {
+            .key = info.sig, .sources = info.sources, .pos = n, .node = *slot};
+        PUSH(terms, n, cap, term);
     }
     sp_free(stack);
     *n_terms = n;
