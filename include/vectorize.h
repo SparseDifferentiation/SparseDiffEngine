@@ -40,7 +40,7 @@
  * Full sums and multiplications by constants have rules of their own. If a
  * required operand group has no rule, the pass leaves the group unmerged.
  *
- * The pass has three steps (src/vectorize/pass.c). On the example above:
+ * The pass has three steps (src/vectorize.c). On the example above:
  *
  *   1. Number the nodes, children first, and give each a signature: a hash of
  *      its atom, its shape and its children's signatures, but of no data. The
@@ -52,8 +52,8 @@
  *      x[0], ..., x[n-1] of one array, in order, are the array: sum(cos(x)).
  *
  * The pass reads the atom type from node->type (atom_types.h). Add rules for
- * new atom types in src/vectorize/rules.c. A shared elementwise implementation
- * alone does not identify an atom or its attributes.
+ * new atom types in vec_apply_rule in src/vectorize.c. A shared elementwise
+ * implementation alone does not identify an atom or its attributes.
  *
  * The pass must run before jacobian_init / wsum_hess_init. It changes the
  * order of summation, so values agree to rounding only.
