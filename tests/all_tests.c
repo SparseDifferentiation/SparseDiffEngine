@@ -469,8 +469,9 @@ int main(void)
     mu_run_test(test_vectorize_separate_variables, tests_run);
     mu_run_test(test_vectorize_shared_scalar, tests_run);
     mu_run_test(test_vectorize_chain_under_exp, tests_run);
-    mu_run_test(test_vectorize_power_mismatch_fallback, tests_run);
-    mu_run_test(test_vectorize_nonstackable_fallback, tests_run);
+    mu_run_test(test_vectorize_power_mismatch, tests_run);
+    mu_run_test(test_vectorize_unsupported_child, tests_run);
+    mu_run_test(test_vectorize_mixed_hstack_runs, tests_run);
     mu_run_test(test_vectorize_updatable_params_preserved, tests_run);
     mu_run_test(test_vectorize_hstack_args, tests_run);
     mu_run_test(test_vectorize_nested_double_loop, tests_run);

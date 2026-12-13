@@ -32,12 +32,13 @@
  *     concat_j f(a_j, b_j) = f(concat_j a_j, concat_j b_j)
  *
  * At the leaves, entries of one array become a single gather (or the array),
- * constants one constant, and k copies of a scalar a broadcast. For example
+ * constants one constant, and k copies of the same expression a broadcast. For
+ * example
  *
  *     cos(x[0]) + ... + cos(x[n-1])  ->  sum(cos(x))
  *
- * Full sums and multiplications by constants have rules of their own; anything
- * else is concatenated with an hstack.
+ * Full sums and multiplications by constants have rules of their own. If a
+ * required operand group has no rule, the pass leaves the group unmerged.
  *
  * The pass has three steps (src/vectorize/pass.c). On the example above:
  *
@@ -50,9 +51,9 @@
  *      turns concat_i cos(x[i]) into cos(concat_i x[i]), and the n entries
  *      x[0], ..., x[n-1] of one array, in order, are the array: sum(cos(x)).
  *
- * The pass recognises an atom by its type (atom_types.h). Supporting a new kind of
- * atom means adding its rule to src/vectorize/rules.c; the univariate atoms
- * built on new_elementwise need nothing.
+ * The pass reads the atom type from node->type (atom_types.h). Add rules for
+ * new atom types in src/vectorize/rules.c; univariate atoms built on
+ * new_elementwise are already covered.
  *
  * The pass must run before jacobian_init / wsum_hess_init. It changes the
  * order of summation, so values agree to rounding only.

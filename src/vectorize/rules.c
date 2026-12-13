@@ -24,9 +24,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The rules: how k nodes of one kind become one node. vec_try_concat, at the
-   end, picks the rule for a group of nodes. A new kind of atom is supported by
-   adding its rule here. */
+/* vec_apply_rule selects a rule for building one vector expression from a
+   group of nodes. Add rules for new atom types here. */
 
 static bool same_atom_and_shape(const expr *a, const expr *b)
 {
@@ -47,15 +46,12 @@ static bool same_shape(const expr *a, const expr *b)
    such operands is computed once and repeated (loop invariants). */
 static bool is_repeated_scalar(const expr *z, const expr *c)
 {
+    if (c->size != 1) return false;
     if (z->type == ATOM_BROADCAST)
     {
         return z->left == c;
     }
     if (!is_constant(z) || !is_constant(c))
-    {
-        return false;
-    }
-    if (c->size != 1)
     {
         return false;
     }
@@ -75,13 +71,9 @@ static expr *concat_children(Pass *p, expr **nodes, int k, bool right)
     expr **children = (expr **) sp_malloc(k * sizeof(expr *));
     for (int j = 0; j < k; j++)
     {
-        children[j] = nodes[j]->left;
-        if (right)
-        {
-            children[j] = nodes[j]->right;
-        }
+        children[j] = right ? nodes[j]->right : nodes[j]->left;
     }
-    expr *z = vec_concat(p, children, k);
+    expr *z = vec_try_concat(p, children, k);
     sp_free(children);
     return z;
 }
@@ -136,10 +128,12 @@ static expr *concat_elementwise(Pass *p, expr **nodes, int k)
         }
     }
     expr *l = concat_children(p, nodes, k, false);
+    if (l == NULL) return NULL;
     expr *r = NULL;
     if (binary)
     {
         r = concat_children(p, nodes, k, true);
+        if (r == NULL) return NULL;
     }
     if (is_repeated_scalar(l, first->left) &&
         (!binary || is_repeated_scalar(r, first->right)) &&
@@ -267,8 +261,8 @@ static expr *concat_sums(Pass *p, expr **nodes, int k)
             return NULL;
         }
     }
-    return new_sum(
-        as_shape(concat_children(p, nodes, k, false), first_child->size, k), 0);
+    expr *z = concat_children(p, nodes, k, false);
+    return z == NULL ? NULL : new_sum(as_shape(z, first_child->size, k), 0);
 }
 
 /* Multiplications by constants: one, by the vector of the coefficients */
@@ -304,6 +298,11 @@ static expr *concat_const_mults(Pass *p, expr **nodes, int k)
         }
     }
     expr *z = concat_children(p, nodes, k, false);
+    if (z == NULL)
+    {
+        sp_free(values);
+        return NULL;
+    }
     expr *coef = new_parameter(z->d1, z->d2, PARAM_FIXED, z->n_vars, values);
     sp_free(values);
     if (z->type == ATOM_BROADCAST && is_repeated_scalar(z, nodes[0]->left) &&
@@ -315,8 +314,7 @@ static expr *concat_const_mults(Pass *p, expr **nodes, int k)
     return new_vector_mult(coef, z);
 }
 
-/* the concatenation, or NULL when no rule does better than an hstack of the nodes */
-expr *vec_try_concat(Pass *p, expr **nodes, int k)
+expr *vec_apply_rule(Pass *p, expr **nodes, int k)
 {
     expr *first = nodes[0];
     bool all_one_node = true, all_same_atom = true;
@@ -327,11 +325,8 @@ expr *vec_try_concat(Pass *p, expr **nodes, int k)
     }
     if (all_one_node)
     {
-        if (first->size == 1)
-        {
-            return new_broadcast(first, 1, k);
-        }
-        return NULL;
+        /* Repeat the same flat block as k columns (also covers scalars). */
+        return new_broadcast(as_shape(first, first->size, 1), first->size, k);
     }
     if (!all_same_atom)
     {

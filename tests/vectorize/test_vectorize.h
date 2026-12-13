@@ -288,9 +288,8 @@ const char *test_vectorize_chain_under_exp(void)
     return 0;
 }
 
-/* mixed exponents are one group, but powers with different exponents are not
-   the same op: the group falls back to an hstack */
-const char *test_vectorize_power_mismatch_fallback(void)
+/* Mixed exponents have the same signature but no common power rule. */
+const char *test_vectorize_power_mismatch(void)
 {
     int n = 10, ok;
     double u[10];
@@ -299,17 +298,16 @@ const char *test_vectorize_power_mismatch_fallback(void)
     expr *terms[10];
     for (int i = 0; i < n; i++)
         terms[i] = new_power(vt_idx(x, i), i % 2 ? 3.0 : 2.0);
-    expr *v = vt_check(vt_chain(terms, n), u, &ok);
+    expr *root = vt_chain(terms, n);
+    expr *v = vt_check(root, u, &ok);
     mu_assert("power mismatch numeric", ok);
-    mu_assert("sum over an hstack of the n powers",
-              v->size == 1 && v->left->type == ATOM_HSTACK &&
-                  ((hstack_expr *) v->left)->n_args == n);
+    mu_assert("mixed powers leave the add chain intact", v == root);
     free_expr(v);
     return 0;
 }
 
 /* a non-stackable op inside the loop: cos(quad_form(x[i:i+2])) */
-const char *test_vectorize_nonstackable_fallback(void)
+const char *test_vectorize_unsupported_child(void)
 {
     int n = 10, ok;
     double u[10];
@@ -323,10 +321,35 @@ const char *test_vectorize_nonstackable_fallback(void)
         expr *pair = new_index(x, 2, 1, idx, 2);
         terms[i] = new_cos(new_quad_form_dense(pair, 2, Q, NULL));
     }
-    expr *v = vt_check(vt_chain(terms, n - 1), u, &ok);
+    expr *root = vt_chain(terms, n - 1);
+    expr *v = vt_check(root, u, &ok);
     mu_assert("nonstackable numeric", ok);
-    mu_assert("cos over an hstack of quad forms",
-              v->left->size == n - 1 && v->left->left->type == ATOM_HSTACK);
+    mu_assert("cos is not batched over unsupported quad forms", v == root);
+    free_expr(v);
+    return 0;
+}
+
+/* One supported run and one binary run whose right operands cannot be batched. */
+const char *test_vectorize_mixed_hstack_runs(void)
+{
+    int n = 8, ok;
+    double u[16];
+    vt_fill_u(u, 2 * n);
+    expr *x = new_variable(n, 1, 0, 2 * n);
+    expr *args[16];
+    for (int i = 0; i < n; i++)
+    {
+        args[i] = new_cos(vt_idx(x, i));
+        expr *y = new_variable(1, 1, n + i, 2 * n);
+        args[n + i] = new_elementwise_mult(vt_idx(x, i), y);
+    }
+    expr *v = vt_check(new_hstack(args, 2 * n, 2 * n), u, &ok);
+    mu_assert("mixed runs numeric", ok);
+    mu_assert("one batched run followed by the original products",
+              v->type == ATOM_HSTACK && ((hstack_expr *) v)->n_args == 1 + n);
+    for (int i = 0; i < n; i++)
+        mu_assert("unsupported product kept in order",
+                  ((hstack_expr *) v)->args[1 + i] == args[n + i]);
     free_expr(v);
     return 0;
 }
@@ -346,7 +369,8 @@ const char *test_vectorize_updatable_params_preserved(void)
     }
     expr *root = vt_chain(terms, n);
     problem *prob = new_problem(root, NULL, 0, false, true);
-    mu_assert("objective rewritten", prob->objective != root);
+    mu_assert("updatable coefficients leave the objective intact",
+              prob->objective == root);
     problem_register_params(prob, params, n);
     problem_init_derivatives(prob);
 
@@ -453,8 +477,7 @@ const char *test_vectorize_inner_products(void)
     return 0;
 }
 
-/* a loop over n separate scalar variables (CVXPY style): the skeleton ignores
-   var_id, so the terms bucket and the variables are stacked */
+/* Independent scalar variables have no common source to gather. */
 const char *test_vectorize_scalar_variables(void)
 {
     int n = 9, ok;
@@ -465,12 +488,10 @@ const char *test_vectorize_scalar_variables(void)
     {
         terms[i] = new_cos(new_variable(1, 1, i, n));
     }
-    expr *v = vt_check(vt_chain(terms, n), u, &ok);
+    expr *root = vt_chain(terms, n);
+    expr *v = vt_check(root, u, &ok);
     mu_assert("scalar variables numeric", ok);
-    mu_assert("sum(cos(hstack(v_i)))",
-              v->size == 1 && v->left->size == n &&
-                  v->left->left->type == ATOM_HSTACK &&
-                  ((hstack_expr *) v->left->left)->n_args == n);
+    mu_assert("scalar variables are not stacked", v == root);
     free_expr(v);
     return 0;
 }
@@ -732,10 +753,8 @@ const char *test_vectorize_coupled_recurrence(void)
     return 0;
 }
 
-/* terms nested deeper than vec_concat recurses (MAX_CONCAT_DEPTH in pass.c, 1000):
-   the top of each term is vectorized and the rest is concatenated. Not much
-   deeper, since the engine's own recursion needs about 4 kB of stack per level
-   under AddressSanitizer. */
+/* Beyond MAX_CONCAT_DEPTH the group is left alone. Keep the test near the cap:
+   the engine's own recursion needs about 4 kB per level under AddressSanitizer. */
 const char *test_vectorize_deep_terms(void)
 {
     int n = 8, depth = 1200, ok;
@@ -751,9 +770,10 @@ const char *test_vectorize_deep_terms(void)
             terms[i] = new_sin(terms[i]);
         }
     }
-    expr *v = vt_check(vt_chain(terms, n), u, &ok);
+    expr *root = vt_chain(terms, n);
+    expr *v = vt_check(root, u, &ok);
     mu_assert("deep terms numeric", ok);
-    mu_assert("deep terms are one sum", v->left->size == n);
+    mu_assert("deep terms stay unmerged", v == root);
     free_expr(v);
     return 0;
 }
@@ -977,8 +997,7 @@ const char *test_vectorize_vector_terms(void)
 }
 
 /* a few entries of each of two large arrays: neither array is gathered for
-   them (a gather costs time in the array's size), so the entries are
-   concatenated as they are */
+   them (a gather costs time in the array's size), so the group is left alone */
 const char *test_vectorize_few_entries_of_large_arrays(void)
 {
     int n = 200, ok;
@@ -991,11 +1010,10 @@ const char *test_vectorize_few_entries_of_large_arrays(void)
         terms[i] = new_cos(vt_idx(x, i));
         terms[4 + i] = new_cos(vt_idx(y, i));
     }
-    expr *v = vt_check(vt_chain(terms, 8), u, &ok);
+    expr *root = vt_chain(terms, 8);
+    expr *v = vt_check(root, u, &ok);
     mu_assert("few entries numeric", ok);
-    mu_assert("few entries: one cos over the eight entries",
-              v->type == ATOM_SUM && v->left->left->type == ATOM_HSTACK &&
-                  ((hstack_expr *) v->left->left)->n_args == 8);
+    mu_assert("too few entries for a useful gather", v == root);
     free_expr(v);
     return 0;
 }

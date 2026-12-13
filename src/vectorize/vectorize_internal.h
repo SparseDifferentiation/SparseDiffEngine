@@ -31,16 +31,12 @@
 /* the state of a pass; only pass.c looks inside */
 typedef struct Pass Pass;
 
-/* One node whose flat value is the concatenation of k nodes of equal shape;
-   only the flat (column-major) layout of the result is defined. Each
-   concatenation is built once and remembered, so asking again returns the
-   same node. Falls back to an hstack of the nodes when no rule applies.
-   (pass.c) */
-expr *vec_concat(Pass *p, expr **nodes, int k);
-
-/* concatenate by one of the rules, or NULL when no rule does better than an
-   hstack of the nodes (rules.c) */
+/* Return the concatenated expression (flat column-major order), or NULL if the
+   group cannot be vectorized. The pass owns and reuses successful results. */
 expr *vec_try_concat(Pass *p, expr **nodes, int k);
+
+/* Try the atom-specific rule; request child groups through vec_try_concat. */
+expr *vec_apply_rule(Pass *p, expr **nodes, int k);
 
 /* a constant leaf: a parameter that is not updatable */
 static inline bool is_constant(const expr *node)
