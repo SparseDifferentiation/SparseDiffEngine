@@ -621,22 +621,6 @@ static int by_key_sources_pos(const void *pa, const void *pb)
     return a->pos - b->pos;
 }
 
-static bool is_zero_constant(const expr *node)
-{
-    if (!is_constant(node))
-    {
-        return false;
-    }
-    for (int i = 0; i < node->size; i++)
-    {
-        if (node->value[i] != 0.0)
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
 /* Transfer this parent edge's reference; the pass still holds the old node. */
 static void redirect_to_replacement(const Pass *p, expr **slot)
 {
@@ -650,8 +634,7 @@ static void redirect_to_replacement(const Pass *p, expr **slot)
 }
 
 /* The terms of the chain under head (its children that are not inner adds),
-   in source order, each redirected to its replacement. Constant zeros are left
-   out: they only matter if the chain is rewritten, and then they add nothing. */
+   in source order, each redirected to its replacement. */
 static Chain_term *collect_chain_terms(Pass *p, expr *head, int *n_terms)
 {
     expr ***stack = NULL;
@@ -671,10 +654,6 @@ static Chain_term *collect_chain_terms(Pass *p, expr *head, int *n_terms)
             continue;
         }
         redirect_to_replacement(p, slot);
-        if (is_zero_constant(*slot))
-        {
-            continue; /* the `total = 0` a loop starts from */
-        }
         Chain_term term = {
             .key = info.sig, .sources = info.sources, .pos = n, .node = *slot};
         PUSH(terms, n, cap, term);
