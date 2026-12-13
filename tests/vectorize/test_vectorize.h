@@ -289,7 +289,7 @@ const char *test_vectorize_chain_under_exp(void)
     return 0;
 }
 
-/* Mixed exponents have the same signature but no common power rule. */
+/* Neither exponent occurs often enough to form its own group. */
 const char *test_vectorize_power_mismatch(void)
 {
     int n = 10, ok;
@@ -303,6 +303,44 @@ const char *test_vectorize_power_mismatch(void)
     expr *v = vt_check(root, u, &ok);
     mu_assert("power mismatch numeric", ok);
     mu_assert("mixed powers leave the add chain intact", v == root);
+    free_expr(v);
+    return 0;
+}
+
+const char *test_vectorize_power_groups(void)
+{
+    const int n = VECTORIZE_MIN_GROUP;
+    double u[VECTORIZE_MIN_GROUP];
+    vt_fill_u(u, n);
+    expr *x = new_variable(n, 1, 0, n), *terms[2 * VECTORIZE_MIN_GROUP];
+    for (int i = 0; i < n; i++)
+    {
+        expr *xi = vt_idx(x, i);
+        terms[2 * i] = new_power(xi, 2.0);
+        terms[2 * i + 1] = new_power(xi, 3.0);
+    }
+    int ok;
+    expr *v = vt_check(vt_chain(terms, 2 * n), u, &ok);
+    mu_assert("interleaved powers numeric", ok);
+    mu_assert("squares and cubes form separate sums",
+              v->type == ATOM_ADD && v->left->type == ATOM_SUM &&
+                  v->right->type == ATOM_SUM && v->left->left->type == ATOM_POWER &&
+                  v->right->left->type == ATOM_POWER && v->left->left->left == x &&
+                  v->right->left->left == x);
+    free_expr(v);
+    return 0;
+}
+
+const char *test_vectorize_signed_zero_exponents(void)
+{
+    const int n = VECTORIZE_MIN_GROUP;
+    expr *x = new_variable(n, 1, 0, n), *terms[VECTORIZE_MIN_GROUP];
+    for (int i = 0; i < n; i++)
+        terms[i] = new_power(vt_idx(x, i), i % 2 ? -0.0 : 0.0);
+    expr *v = vt_vectorize(vt_chain(terms, n));
+    mu_assert("signed zeros form one power group", v->type == ATOM_SUM &&
+                                                       v->left->type == ATOM_POWER &&
+                                                       v->left->left == x);
     free_expr(v);
     return 0;
 }

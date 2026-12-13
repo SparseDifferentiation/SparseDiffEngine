@@ -470,6 +470,8 @@ int main(void)
     mu_run_test(test_vectorize_shared_scalar, tests_run);
     mu_run_test(test_vectorize_chain_under_exp, tests_run);
     mu_run_test(test_vectorize_power_mismatch, tests_run);
+    mu_run_test(test_vectorize_power_groups, tests_run);
+    mu_run_test(test_vectorize_signed_zero_exponents, tests_run);
     mu_run_test(test_vectorize_unknown_elementwise, tests_run);
     mu_run_test(test_vectorize_unsupported_child, tests_run);
     mu_run_test(test_vectorize_mixed_hstack_runs, tests_run);

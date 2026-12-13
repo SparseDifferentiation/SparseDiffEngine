@@ -476,11 +476,11 @@ static uint64_t hash_combine(uint64_t h, uint64_t x)
 
 /* Give node (whose children are numbered) its number and its Node_info:
 
-   sig        hash of the subtree's structure: the atom's type, the shape and the
-              children's signatures, but no data (indices, constants). The
-              iterations of a loop therefore get equal signatures:
+   sig        hash of the atom type, shape, power exponent (for ATOM_POWER)
+              and children's signatures. Indices and constant values are omitted:
                   cos(x[3]), cos(x[7]), cos(y[2])    all equal
                   cos(x[3]), exp(x[3])               differ
+                  x[3]^2, x[3]^3                     differ
               The signature only proposes a group; the rule checks the actual
               nodes before merging them.
 
@@ -495,6 +495,14 @@ static void record_node(Pass *p, expr *node)
 {
     uint64_t sig = hash_combine(0x243F6A8885A308D3ull, (uint64_t) node->type);
     sig = hash_combine(hash_combine(sig, (uint64_t) node->d1), (uint64_t) node->d2);
+    if (node->type == ATOM_POWER)
+    {
+        double exponent = ((const power_expr *) node)->p;
+        uint64_t bits = 0;
+        /* The rule compares exponents with ==, so +0.0 and -0.0 hash alike. */
+        if (exponent != 0.0) memcpy(&bits, &exponent, sizeof(bits));
+        sig = hash_combine(sig, bits);
+    }
     uint64_t sources = 0;
     for (int i = 0, n_children = n_child_slots(node); i < n_children; i++)
     {

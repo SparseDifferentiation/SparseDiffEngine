@@ -43,8 +43,9 @@
  * The pass has three steps (src/vectorize.c). On the example above:
  *
  *   1. Number the nodes, children first, and give each a signature: a hash of
- *      its atom, its shape and its children's signatures, but of no data. The
- *      n terms cos(x[i]) differ only in the index i, so they get one signature.
+ *      its atom type, shape, power exponent (for powers) and children's
+ *      signatures. Indices and constant values are left out, so the n terms
+ *      cos(x[i]) get one signature.
  *   2. Flatten the chain of adds into its n terms and group them: terms with
  *      the same signature that read the same array form a group.
  *   3. Replace each group by the sum of its concatenation. The rule above
