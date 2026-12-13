@@ -73,7 +73,7 @@ static expr *concat_children(Pass *p, expr **nodes, int k, bool right)
     {
         children[j] = right ? nodes[j]->right : nodes[j]->left;
     }
-    expr *z = vec_try_concat(p, children, k);
+    expr *z = vectorize_group(p, children, k);
     sp_free(children);
     return z;
 }

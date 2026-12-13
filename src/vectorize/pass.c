@@ -67,7 +67,7 @@ static inline void *grow(void *v, int n, int *cap, size_t size)
 #define MAX_CONCAT_DEPTH 1000
 
 /* Reuse successful rewrites so a shared input group stays shared in the result. */
-expr *vec_try_concat(Pass *p, expr **nodes, int k)
+expr *vectorize_group(Pass *p, expr **nodes, int k)
 {
     for (int i = p->n_memo - 1; i >= 0; i--)
     {
@@ -131,9 +131,8 @@ static uint64_t hash_combine(uint64_t h, uint64_t x)
               iterations of a loop therefore get equal signatures:
                   cos(x[3]), cos(x[7]), cos(y[2])    all equal
                   cos(x[3]), exp(x[3])               differ
-              It only proposes what to merge; vec_try_concat looks at the
-              nodes themselves before it merges them, so a collision costs
-              nothing.
+              The signature only proposes a group; the rule checks the actual
+              nodes before merging them.
 
    sources    hash of the arrays that the subtree's index nodes read from. It
               separates cos(x[i]) from cos(y[i]), which have the same sig, so
@@ -239,7 +238,7 @@ static int concat_runs(Pass *p, expr **nodes, const uint64_t *group, int n)
         expr *z = NULL;
         if (k >= VECTORIZE_MIN_GROUP)
         {
-            z = vec_try_concat(p, nodes + start, k);
+            z = vectorize_group(p, nodes + start, k);
         }
         if (z != NULL)
         {

@@ -31,11 +31,12 @@
 /* the state of a pass; only pass.c looks inside */
 typedef struct Pass Pass;
 
-/* Return the concatenated expression (flat column-major order), or NULL if the
-   group cannot be vectorized. The pass owns and reuses successful results. */
-expr *vec_try_concat(Pass *p, expr **nodes, int k);
+/* Return the vector expression when a rule matches, or NULL to leave the group
+   unmerged. The pass owns the result; its flat column-major entries are the
+   concatenation of the inputs in order. */
+expr *vectorize_group(Pass *p, expr **nodes, int k);
 
-/* Try the atom-specific rule; request child groups through vec_try_concat. */
+/* Apply the matching atom rule; vectorize its operands through vectorize_group. */
 expr *vec_apply_rule(Pass *p, expr **nodes, int k);
 
 /* a constant leaf: a parameter that is not updatable */
