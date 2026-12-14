@@ -27,6 +27,7 @@ typedef struct
     uint64_t sig;
     uint64_t sources;
     int first_child; /* where its child ids start in Graph.child */
+    bool is_add;     /* kept here so the passes below need not read the node */
     bool inner_add;  /* an add that belongs to the chain of its only parent */
 } Node_info;
 
@@ -104,6 +105,7 @@ static void record_node(Builder *b, expr *node)
     info->sig = sig;
     info->sources = sources;
     info->first_child = first_child;
+    info->is_add = node->type == ATOM_ADD;
     info->inner_add = false;
     expr_retain(node);
 }
@@ -165,7 +167,7 @@ static void mark_inner_adds(Graph *graph, int n_child)
     }
     for (int id = 1; id <= graph->n; id++)
     {
-        if (graph->nodes[id].node->type != ATOM_ADD)
+        if (!graph->nodes[id].is_add)
         {
             continue;
         }
@@ -173,8 +175,7 @@ static void mark_inner_adds(Graph *graph, int n_child)
         {
             int child_id = graph->child[graph->nodes[id].first_child + i];
             Node_info *child = &graph->nodes[child_id];
-            child->inner_add =
-                child->node->type == ATOM_ADD && n_parents[child_id] == 1;
+            child->inner_add = child->is_add && n_parents[child_id] == 1;
         }
     }
     sp_free(n_parents);
@@ -193,7 +194,7 @@ static void collect_terms(Graph *graph)
     {
         const Node_info *info = &graph->nodes[id];
         graph->first_term[id] = n_term;
-        if (info->node->type != ATOM_ADD || info->inner_add)
+        if (!info->is_add || info->inner_add)
         {
             continue;
         }

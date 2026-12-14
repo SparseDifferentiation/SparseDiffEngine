@@ -48,7 +48,7 @@
  *   partition      which items of a list go together, from their signatures
  *   concatenation  one node that computes the concatenation of k nodes
  *   rules          how k nodes of one kind of atom become one
- *   pass           finds the lists (the terms of a chain, the args of an
+ *   rewrite        finds the lists (the terms of a chain, the args of an
  *                  hstack, the roots), asks the parts above and puts the
  *                  results back into the graph
  *
@@ -66,16 +66,18 @@
    sum(x**2) + sum(y**2) is not rewritten. */
 #define VECTORIZE_MIN_GROUP 8
 
-/* Vectorizes the DAG under roots and replaces each root by its equivalent.
-   The roots after the first n_separate are a concatenation (a problem's
-   constraints): runs of isomorphic ones are merged. Returns the new number
-   of roots.
+/* Vectorizes the DAG under the roots and replaces each root by its
+   equivalent. There are two lists of roots. Each root in 'separate' is
+   replaced on its own (a problem's objective). The roots in 'concat' are a
+   concatenation (a problem's constraints): runs of isomorphic ones are
+   merged, and the new roots are written to the front of 'concat'. Returns the
+   new number of roots in 'concat'. Either list can be empty.
 
    The pass takes over the caller's references: the caller must own one
    reference for each root it passes in (two for a node passed twice), and
    owns one for each root returned. A root the pass replaced or merged away
    is released, so the caller must not use the old pointers afterwards. */
-int vectorize_exprs(expr **roots, int n_roots, int n_separate);
+int vectorize_exprs(expr **separate, int n_separate, expr **concat, int n_concat);
 
 /* One root:  root = vectorize_expr(root); */
 expr *vectorize_expr(expr *root);
