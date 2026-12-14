@@ -63,6 +63,7 @@
 #include "problem/test_param_prob.h"
 #include "problem/test_param_source_refresh.h"
 #include "problem/test_problem.h"
+#include "vectorize/test_concat.h"
 #include "vectorize/test_graph.h"
 #include "wsum_hess/affine/test_broadcast.h"
 #include "wsum_hess/affine/test_convolve.h"
@@ -472,6 +473,22 @@ int main(void)
     mu_run_test(test_graph_sum_terms_other_parent, tests_run);
     mu_run_test(test_graph_references, tests_run);
     mu_run_test(test_graph_deep_chain, tests_run);
+    mu_run_test(test_concat_elementwise_unary, tests_run);
+    mu_run_test(test_concat_elementwise_binary, tests_run);
+    mu_run_test(test_concat_power_exponents, tests_run);
+    mu_run_test(test_concat_index_one_array, tests_run);
+    mu_run_test(test_concat_index_two_arrays, tests_run);
+    mu_run_test(test_concat_constants, tests_run);
+    mu_run_test(test_concat_sums, tests_run);
+    mu_run_test(test_concat_const_mults, tests_run);
+    mu_run_test(test_concat_repeated_node, tests_run);
+    mu_run_test(test_concat_loop_invariant, tests_run);
+    mu_run_test(test_concat_no_rule, tests_run);
+    mu_run_test(test_concat_same_nodes_same_result, tests_run);
+    mu_run_test(test_concat_many_lists, tests_run);
+    mu_run_test(test_concat_try_is_not_remembered, tests_run);
+    mu_run_test(test_concat_depth_limit, tests_run);
+    mu_run_test(test_concat_references, tests_run);
 #endif /* PROFILE_ONLY */
 
 #ifdef PROFILE_ONLY
