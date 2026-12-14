@@ -65,6 +65,7 @@
 #include "problem/test_problem.h"
 #include "vectorize/test_concat.h"
 #include "vectorize/test_graph.h"
+#include "vectorize/test_partition.h"
 #include "wsum_hess/affine/test_broadcast.h"
 #include "wsum_hess/affine/test_convolve.h"
 #include "wsum_hess/affine/test_diag_mat.h"
@@ -489,6 +490,19 @@ int main(void)
     mu_run_test(test_concat_try_is_not_remembered, tests_run);
     mu_run_test(test_concat_depth_limit, tests_run);
     mu_run_test(test_concat_references, tests_run);
+    mu_run_test(test_partition_fixed_order_empty, tests_run);
+    mu_run_test(test_partition_fixed_order_short_run, tests_run);
+    mu_run_test(test_partition_fixed_order_exact_run, tests_run);
+    mu_run_test(test_partition_fixed_order_broken_run, tests_run);
+    mu_run_test(test_partition_fixed_order_runs_and_singles, tests_run);
+    mu_run_test(test_partition_free_order_empty, tests_run);
+    mu_run_test(test_partition_free_order_all_single, tests_run);
+    mu_run_test(test_partition_free_order_interleaved_keys, tests_run);
+    mu_run_test(test_partition_free_order_subkeys_separate, tests_run);
+    mu_run_test(test_partition_free_order_pool, tests_run);
+    mu_run_test(test_partition_free_order_group_and_pool, tests_run);
+    mu_run_test(test_partition_free_order_left_over, tests_run);
+    mu_run_test(test_partition_free_order_group_order, tests_run);
 #endif /* PROFILE_ONLY */
 
 #ifdef PROFILE_ONLY
