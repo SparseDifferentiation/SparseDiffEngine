@@ -578,94 +578,131 @@ static expr *rewrite_hstack(Pass *p, expr *node)
     return replacement;
 }
 
-int vectorize_exprs(expr **roots, int n_roots, int n_separate)
+/* ------------------------------------------------------------------------
+   The steps of the pass, in the order vectorize_exprs runs them
+   ------------------------------------------------------------------------ */
+
+/* Number the nodes under the roots and fill in their Node_info. A root counts
+   as a parent of its node. */
+static void number_roots(Pass *p, expr **roots, int n_roots)
 {
-    Pass p = {0};
     for (int i = 0; i < n_roots; i++)
     {
-        number_nodes(&p, roots[i]);
+        number_nodes(p, roots[i]);
     }
     for (int i = 0; i < n_roots; i++)
     {
-        p.info[roots[i]->pass_id].n_parents++;
+        p->info[roots[i]->pass_id].n_parents++;
     }
-    /* an add whose only parent is an add belongs to that parent's chain; a
-       shared add starts its own chain */
-    for (int i = 1; i <= p.n_info; i++)
+}
+
+/* Find the chains of adds: an add whose only parent is an add belongs to that
+   parent's chain; a shared add starts its own chain */
+static void mark_chains(Pass *p)
+{
+    for (int i = 1; i <= p->n_info; i++)
     {
-        expr *node = p.info[i].node;
+        expr *node = p->info[i].node;
         if (node->type == ATOM_ADD)
         {
-            Node_info *left = &p.info[node->left->pass_id];
-            Node_info *right = &p.info[node->right->pass_id];
+            Node_info *left = &p->info[node->left->pass_id];
+            Node_info *right = &p->info[node->right->pass_id];
             left->in_parent_chain =
                 left->node->type == ATOM_ADD && left->n_parents == 1;
             right->in_parent_chain =
                 right->node->type == ATOM_ADD && right->n_parents == 1;
         }
     }
+}
 
-    /* children first: a node's children are final when it is rewritten */
-    for (int i = 1; i <= p.n_info; i++)
+/* The replacement of node, whose children have their replacements: node itself,
+   with its children redirected, unless it is the head of a chain or an hstack
+   that is rewritten */
+static expr *rewrite_node(Pass *p, expr *node)
+{
+    if (node->type == ATOM_ADD)
     {
-        expr *node = p.info[i].node, *replacement = node;
-        if (p.info[i].in_parent_chain)
+        return rewrite_chain(p, node);
+    }
+    if (node->type == ATOM_HSTACK)
+    {
+        return rewrite_hstack(p, node);
+    }
+    redirect_to_replacement(p, &node->left);
+    redirect_to_replacement(p, &node->right);
+    return node;
+}
+
+/* Give every node its replacement. Children first: a node's children are final
+   when it is rewritten. */
+static void rewrite_nodes(Pass *p)
+{
+    for (int i = 1; i <= p->n_info; i++)
+    {
+        if (p->info[i].in_parent_chain)
+        {
             continue; /* rewritten with its chain's head */
-        if (node->type == ATOM_ADD)
-        {
-            replacement = rewrite_chain(&p, node);
         }
-        else if (node->type == ATOM_HSTACK)
-        {
-            replacement = rewrite_hstack(&p, node);
-        }
-        else
-        {
-            redirect_to_replacement(&p, &node->left);
-            redirect_to_replacement(&p, &node->right);
-        }
-        p.info[i].replacement = replacement;
+        expr *node = p->info[i].node;
+        expr *replacement = rewrite_node(p, node);
+        p->info[i].replacement = replacement;
         if (replacement != node)
         {
-            hold(&p, replacement);
+            hold(p, replacement);
         }
     }
+}
 
-    /* the roots; those after the first n_separate are a concatenation */
-    uint64_t *sig = (uint64_t *) sp_malloc((n_roots + 1) * sizeof(uint64_t));
+/* Put each root's replacement in its place. The roots after the first
+   n_separate are a concatenation: runs of isomorphic ones are merged. Returns
+   the new number of roots. */
+static int replace_roots(Pass *p, expr **roots, int n_roots, int n_separate)
+{
+    uint64_t *sig = (uint64_t *) sp_malloc(n_roots * sizeof(uint64_t));
     for (int i = 0; i < n_roots; i++)
     {
-        sig[i] = p.info[roots[i]->pass_id].sig;
-        roots[i] = p.info[roots[i]->pass_id].replacement;
+        sig[i] = p->info[roots[i]->pass_id].sig;
+        roots[i] = p->info[roots[i]->pass_id].replacement;
     }
-    int n_out = n_separate + concat_runs(&p, roots + n_separate, sig + n_separate,
+    int n_out = n_separate + concat_runs(p, roots + n_separate, sig + n_separate,
                                          n_roots - n_separate, false);
     sp_free(sig);
+    return n_out;
+}
 
-    /* the caller's references to the new roots */
+/* Clear the numbering, then drop the pass's references, which frees what was
+   replaced and what the pass built and did not use */
+static void end_pass(Pass *p)
+{
+    for (int i = 1; i <= p->n_info; i++)
+    {
+        p->info[i].node->pass_id = 0;
+    }
+    for (int i = 0; i < p->cap_memo; i++)
+    {
+        sp_free(p->memo[i].nodes);
+    }
+    for (int i = 0; i < p->n_held; i++)
+    {
+        free_expr(p->held[i]);
+    }
+    sp_free(p->held);
+    sp_free(p->memo);
+    sp_free(p->info);
+}
+
+int vectorize_exprs(expr **roots, int n_roots, int n_separate)
+{
+    Pass p = {0};
+    number_roots(&p, roots, n_roots);
+    mark_chains(&p);
+    rewrite_nodes(&p);
+    int n_out = replace_roots(&p, roots, n_roots, n_separate);
     for (int i = 0; i < n_out; i++)
     {
-        expr_retain(roots[i]);
+        expr_retain(roots[i]); /* the caller's reference to the new root */
     }
-
-    /* the end of the pass: clear the numbering, then drop the pass's
-       references, which frees what was replaced and what it built and did
-       not use */
-    for (int i = 1; i <= p.n_info; i++)
-    {
-        p.info[i].node->pass_id = 0;
-    }
-    for (int i = 0; i < p.cap_memo; i++)
-    {
-        sp_free(p.memo[i].nodes);
-    }
-    for (int i = 0; i < p.n_held; i++)
-    {
-        free_expr(p.held[i]);
-    }
-    sp_free(p.held);
-    sp_free(p.memo);
-    sp_free(p.info);
+    end_pass(&p);
     return n_out;
 }
 
