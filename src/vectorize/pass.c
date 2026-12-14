@@ -28,9 +28,10 @@
 
 /* ------------------------------------------------------------------------
    The pass state: info[node->pass_id] for every node under the roots,
-   numbered children first, and a table of the concatenations built so far.
-   The pass holds a reference to these nodes, to their replacements and to
-   every concatenation, so nothing is freed while it runs.
+   numbered children first, a table of the concatenations built so far, and
+   the list of the nodes the pass keeps alive (hold): the nodes under the
+   roots, their replacements and every concatenation. Nothing is freed while
+   the pass runs.
    ------------------------------------------------------------------------ */
 typedef struct
 {
@@ -57,6 +58,8 @@ struct Pass
     int n_info, cap_info;
     Concat_memo *memo; /* hash table; cap_memo is 0 or a power of two */
     int n_memo, cap_memo;
+    expr **held; /* one reference to each, dropped when the pass ends */
+    int n_held, cap_held;
     int depth; /* of the recursion in vec_concat */
 };
 
@@ -71,6 +74,14 @@ static inline void *grow(void *v, int n, int *cap, size_t size)
     return sp_realloc(v, *cap * size);
 }
 #define PUSH(v, n, cap, x) ((v) = grow(v, n, &(cap), sizeof *(v)), (v)[(n)++] = (x))
+
+/* Keep node alive until the pass ends. This is the only way the pass takes a
+   reference for itself. */
+static void hold(Pass *p, expr *node)
+{
+    expr_retain(node);
+    PUSH(p->held, p->n_held, p->cap_held, node);
+}
 
 static uint64_t hash_combine(uint64_t h, uint64_t x)
 {
@@ -144,7 +155,7 @@ static expr *find_concat(const Pass *p, expr **nodes, int k)
 }
 
 /* Remember z as the concatenation of these k nodes, which is not in the table
-   yet; the pass holds a reference to it */
+   yet */
 static void remember_concat(Pass *p, expr **nodes, int k, expr *z)
 {
     if (2 * (p->n_memo + 1) > p->cap_memo)
@@ -158,7 +169,7 @@ static void remember_concat(Pass *p, expr **nodes, int k, expr *z)
     slot->k = k;
     slot->hash = hash;
     slot->concat = z;
-    expr_retain(z);
+    hold(p, z);
     p->n_memo++;
 }
 
@@ -266,7 +277,7 @@ static void record_node(Pass *p, expr *node)
     info->node = info->replacement = node;
     info->sig = sig;
     info->sources = sources;
-    expr_retain(node); /* the pass's reference, dropped when it ends */
+    hold(p, node);
 }
 
 /* Record the nodes under root that are not recorded yet, children first. This
@@ -616,7 +627,7 @@ int vectorize_exprs(expr **roots, int n_roots, int n_separate)
         p.info[i].replacement = replacement;
         if (replacement != node)
         {
-            expr_retain(replacement);
+            hold(&p, replacement);
         }
     }
 
@@ -631,30 +642,28 @@ int vectorize_exprs(expr **roots, int n_roots, int n_separate)
                                          n_roots - n_separate, false);
     sp_free(sig);
 
-    /* the caller's references to the new roots; then the pass drops its own,
-       which frees what was replaced and what it built and did not use */
+    /* the caller's references to the new roots */
     for (int i = 0; i < n_out; i++)
     {
         expr_retain(roots[i]);
     }
-    for (int i = 0; i < p.cap_memo; i++)
-    {
-        if (p.memo[i].nodes != NULL)
-        {
-            free_expr(p.memo[i].concat);
-            sp_free(p.memo[i].nodes);
-        }
-    }
+
+    /* the end of the pass: clear the numbering, then drop the pass's
+       references, which frees what was replaced and what it built and did
+       not use */
     for (int i = 1; i <= p.n_info; i++)
     {
-        expr *node = p.info[i].node;
-        node->pass_id = 0;
-        if (p.info[i].replacement != node)
-        {
-            free_expr(p.info[i].replacement);
-        }
-        free_expr(node);
+        p.info[i].node->pass_id = 0;
     }
+    for (int i = 0; i < p.cap_memo; i++)
+    {
+        sp_free(p.memo[i].nodes);
+    }
+    for (int i = 0; i < p.n_held; i++)
+    {
+        free_expr(p.held[i]);
+    }
+    sp_free(p.held);
     sp_free(p.memo);
     sp_free(p.info);
     return n_out;
