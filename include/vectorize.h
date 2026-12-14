@@ -48,7 +48,7 @@
  *   partition      which items of a list go together, from their signatures
  *   concatenation  one node that computes the concatenation of k nodes
  *   rules          how k nodes of one kind of atom become one
- *   pass           finds the lists (the terms of a chain, the args of an
+ *   rewrite        finds the lists (the terms of a chain, the args of an
  *                  hstack, the roots), asks the parts above and puts the
  *                  results back into the graph
  *

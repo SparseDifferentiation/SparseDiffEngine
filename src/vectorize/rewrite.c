@@ -34,7 +34,7 @@ typedef struct
     Concatenator *concat;
     expr **replacement; /* by id; set once, at the node's turn; holds one
                            reference to each entry */
-} Pass;
+} Rewriter;
 
 /* Returns one node for k items, or NULL to leave the items as they are. */
 typedef expr *(*Merge_fn)(Concatenator *concat, expr **nodes, int k);
@@ -56,11 +56,11 @@ static bool is_zero_constant(const expr *node)
 }
 
 /* Points the child slots of node 'id' at the replacements of its children. */
-static void redirect_children(Pass *p, int id)
+static void redirect_children(Rewriter *rw, int id)
 {
-    expr *node = graph_node(p->graph, id);
+    expr *node = graph_node(rw->graph, id);
     int n_children;
-    const int *child_ids = graph_child_ids(p->graph, id, &n_children);
+    const int *child_ids = graph_child_ids(rw->graph, id, &n_children);
     for (int i = 0; i < n_children; i++)
     {
         if (child_ids[i] == 0)
@@ -69,7 +69,7 @@ static void redirect_children(Pass *p, int id)
         }
         expr **slot = child_slot(node, i);
         expr *old = *slot;
-        expr *new = p->replacement[child_ids[i]];
+        expr *new = rw->replacement[child_ids[i]];
         if (new != old)
         {
             expr_retain(new);
@@ -82,7 +82,7 @@ static void redirect_children(Pass *p, int id)
 /* Writes the pieces of the n items to 'pieces': one node for each group that
    'merge' merges, and the items of every other group. Returns whether any
    merge succeeded. */
-static bool merge_groups(Pass *p, const Partition *partition, Merge_fn merge,
+static bool merge_groups(Rewriter *rw, const Partition *partition, Merge_fn merge,
                          expr **items, int n, expr **pieces, int *n_pieces)
 {
     expr **nodes = (expr **) sp_malloc((size_t) n * sizeof(expr *));
@@ -97,7 +97,7 @@ static bool merge_groups(Pass *p, const Partition *partition, Merge_fn merge,
         {
             nodes[i] = items[group[i]];
         }
-        expr *z = k > 1 ? merge(p->concat, nodes, k) : NULL;
+        expr *z = k > 1 ? merge(rw->concat, nodes, k) : NULL;
         if (z != NULL)
         {
             pieces[n_out++] = z;
@@ -140,7 +140,7 @@ static expr *concat_hstack_args(Concatenator *concat, expr **args, int k)
 
 /* The sum that starts at node 'id': every group of terms becomes the sum of
    its concatenation. Returns the node if no group is merged. */
-static expr *rewrite_chain(Pass *p, int id, const int *term_ids, int n_terms)
+static expr *rewrite_chain(Rewriter *rw, int id, const int *term_ids, int n_terms)
 {
     expr **terms = (expr **) sp_malloc((size_t) n_terms * sizeof(expr *));
     uint64_t *sig = (uint64_t *) sp_malloc((size_t) n_terms * sizeof(uint64_t));
@@ -148,24 +148,25 @@ static expr *rewrite_chain(Pass *p, int id, const int *term_ids, int n_terms)
     int n = 0;
     for (int i = 0; i < n_terms; i++)
     {
-        expr *term = p->replacement[term_ids[i]];
+        expr *term = rw->replacement[term_ids[i]];
         if (is_zero_constant(term))
         {
             continue; /* the `total = 0` a loop starts from */
         }
         terms[n] = term;
-        sig[n] = graph_sig(p->graph, term_ids[i]);
-        sources[n] = graph_sources(p->graph, term_ids[i]);
+        sig[n] = graph_sig(rw->graph, term_ids[i]);
+        sources[n] = graph_sources(rw->graph, term_ids[i]);
         n++;
     }
 
-    expr *sum = graph_node(p->graph, id);
+    expr *sum = graph_node(rw->graph, id);
     if (n > 0)
     {
         Partition *partition = new_partition_free_order(sig, sources, n);
         expr **pieces = (expr **) sp_malloc((size_t) n * sizeof(expr *));
         int n_pieces;
-        if (merge_groups(p, partition, sum_chain_terms, terms, n, pieces, &n_pieces))
+        if (merge_groups(rw, partition, sum_chain_terms, terms, n, pieces,
+                         &n_pieces))
         {
             sum = pieces[0];
             for (int i = 1; i < n_pieces; i++)
@@ -184,23 +185,23 @@ static expr *rewrite_chain(Pass *p, int id, const int *term_ids, int n_terms)
 
 /* The hstack at node 'id': neighbouring args that a rule merges become one
    arg. Returns the node if nothing is merged, unless it has a single arg. */
-static expr *rewrite_hstack(Pass *p, int id)
+static expr *rewrite_hstack(Rewriter *rw, int id)
 {
-    expr *node = graph_node(p->graph, id);
+    expr *node = graph_node(rw->graph, id);
     int n;
-    const int *arg_ids = graph_child_ids(p->graph, id, &n);
+    const int *arg_ids = graph_child_ids(rw->graph, id, &n);
     expr **args = (expr **) sp_malloc((size_t) n * sizeof(expr *));
     expr **pieces = (expr **) sp_malloc((size_t) n * sizeof(expr *));
     uint64_t *sig = (uint64_t *) sp_malloc((size_t) n * sizeof(uint64_t));
     for (int i = 0; i < n; i++)
     {
-        args[i] = p->replacement[arg_ids[i]];
-        sig[i] = graph_sig(p->graph, arg_ids[i]);
+        args[i] = rw->replacement[arg_ids[i]];
+        sig[i] = graph_sig(rw->graph, arg_ids[i]);
     }
     Partition *partition = new_partition_fixed_order(sig, n);
     int n_pieces;
     bool merged =
-        merge_groups(p, partition, concat_hstack_args, args, n, pieces, &n_pieces);
+        merge_groups(rw, partition, concat_hstack_args, args, n, pieces, &n_pieces);
     expr *replacement = node;
     if (n_pieces == 1)
     {
@@ -220,35 +221,35 @@ static expr *rewrite_hstack(Pass *p, int id)
 /* Sets the replacement of node 'id', whose children have theirs: the node
    itself with its children redirected, unless it starts a sum or is an hstack
    that is rewritten. An inner add of a sum is its own replacement. */
-static void rewrite_node(Pass *p, int id)
+static void rewrite_node(Rewriter *rw, int id)
 {
-    expr *node = graph_node(p->graph, id);
+    expr *node = graph_node(rw->graph, id);
     expr *replacement = node;
-    redirect_children(p, id);
+    redirect_children(rw, id);
     int n_terms;
-    const int *term_ids = graph_sum_term_ids(p->graph, id, &n_terms);
+    const int *term_ids = graph_sum_term_ids(rw->graph, id, &n_terms);
     if (term_ids != NULL)
     {
-        replacement = rewrite_chain(p, id, term_ids, n_terms);
+        replacement = rewrite_chain(rw, id, term_ids, n_terms);
     }
     else if (node->type == ATOM_HSTACK)
     {
-        replacement = rewrite_hstack(p, id);
+        replacement = rewrite_hstack(rw, id);
     }
     expr_retain(replacement);
-    p->replacement[id] = replacement;
+    rw->replacement[id] = replacement;
 }
 
 /* Writes the new roots to 'separate' and to the front of 'concat', and
    returns the new number of roots in 'concat': neighbours there that a rule
    merges become one root. The roots of the graph are those of 'separate'
    followed by those of 'concat'. Takes no reference to the new roots. */
-static int rewrite_roots(Pass *p, expr **separate, int n_separate, expr **concat,
-                         int n)
+static int rewrite_roots(Rewriter *rw, expr **separate, int n_separate,
+                         expr **concat, int n)
 {
     for (int i = 0; i < n_separate; i++)
     {
-        separate[i] = p->replacement[graph_root_id(p->graph, i)];
+        separate[i] = rw->replacement[graph_root_id(rw->graph, i)];
     }
     if (n == 0)
     {
@@ -258,13 +259,13 @@ static int rewrite_roots(Pass *p, expr **separate, int n_separate, expr **concat
     uint64_t *sig = (uint64_t *) sp_malloc((size_t) n * sizeof(uint64_t));
     for (int i = 0; i < n; i++)
     {
-        int id = graph_root_id(p->graph, n_separate + i);
-        items[i] = p->replacement[id];
-        sig[i] = graph_sig(p->graph, id);
+        int id = graph_root_id(rw->graph, n_separate + i);
+        items[i] = rw->replacement[id];
+        sig[i] = graph_sig(rw->graph, id);
     }
     Partition *partition = new_partition_fixed_order(sig, n);
     int n_pieces;
-    merge_groups(p, partition, try_concat_nodes, items, n, concat, &n_pieces);
+    merge_groups(rw, partition, try_concat_nodes, items, n, concat, &n_pieces);
     free_partition(partition);
     sp_free(sig);
     sp_free(items);
@@ -287,17 +288,17 @@ int vectorize_exprs(expr **separate, int n_separate, expr **concat, int n_concat
     Graph *graph = new_graph(roots, n_roots);
     sp_free(roots);
     int n = graph_n_nodes(graph);
-    Pass p;
-    p.graph = graph;
-    p.concat = new_concatenator();
-    p.replacement = (expr **) sp_calloc((size_t) n + 1, sizeof(expr *));
+    Rewriter rw;
+    rw.graph = graph;
+    rw.concat = new_concatenator();
+    rw.replacement = (expr **) sp_calloc((size_t) n + 1, sizeof(expr *));
 
     /* children before parents */
     for (int id = 1; id <= n; id++)
     {
-        rewrite_node(&p, id);
+        rewrite_node(&rw, id);
     }
-    int n_out = rewrite_roots(&p, separate, n_separate, concat, n_concat);
+    int n_out = rewrite_roots(&rw, separate, n_separate, concat, n_concat);
 
     /* the caller's references move from the roots it passed in to the roots
        it gets back */
@@ -315,12 +316,12 @@ int vectorize_exprs(expr **separate, int n_separate, expr **concat, int n_concat
     }
 
     /* the concatenator first: the nodes it was asked about must outlive it */
-    free_concatenator(p.concat);
+    free_concatenator(rw.concat);
     for (int id = n; id >= 1; id--)
     {
-        free_expr(p.replacement[id]);
+        free_expr(rw.replacement[id]);
     }
-    sp_free(p.replacement);
+    sp_free(rw.replacement);
     free_graph(graph);
     return n_out;
 }

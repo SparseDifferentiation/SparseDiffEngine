@@ -46,7 +46,7 @@ There are two ways to ask, depending on the list:
 
 Read the result with `partition_n_groups` and `partition_group`.
 
-`pass.c` uses the sig of a node as its key and the sources as its subkey. A
+`rewrite.c` uses the sig of a node as its key and the sources as its subkey. A
 group of one item is left alone, and for a larger group it asks the
 concatenator for one node. The args of an hstack and the constraints are
 fixed-order lists, and the terms of a sum are a free-order list. For a
@@ -75,7 +75,7 @@ children of a node whether it is an hstack or not.
 
 ## How the parts fit together
 
-`pass.c` drives everything and is the only file that uses the other parts:
+`rewrite.c` drives everything and is the only file that uses the other parts:
 
 1. Record the graph (`new_graph`).
 2. Visit the nodes in id order. For each list found (the terms of a chain, the
