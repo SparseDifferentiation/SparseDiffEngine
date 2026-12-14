@@ -63,6 +63,7 @@
 #include "problem/test_param_prob.h"
 #include "problem/test_param_source_refresh.h"
 #include "problem/test_problem.h"
+#include "vectorize/test_graph.h"
 #include "wsum_hess/affine/test_broadcast.h"
 #include "wsum_hess/affine/test_convolve.h"
 #include "wsum_hess/affine/test_diag_mat.h"
@@ -459,6 +460,18 @@ int main(void)
     mu_run_test(test_const_hstack_left_matmul, tests_run);
     mu_run_test(test_param_hstack_left_matmul, tests_run);
     mu_run_test(test_param_scalar_mult_convolve, tests_run);
+    mu_run_test(test_graph_numbering, tests_run);
+    mu_run_test(test_graph_roots, tests_run);
+    mu_run_test(test_graph_child_ids, tests_run);
+    mu_run_test(test_graph_sig, tests_run);
+    mu_run_test(test_graph_sources, tests_run);
+    mu_run_test(test_graph_sum_terms_left_deep, tests_run);
+    mu_run_test(test_graph_sum_terms_other_nestings, tests_run);
+    mu_run_test(test_graph_sum_terms_shared_add, tests_run);
+    mu_run_test(test_graph_sum_terms_root_add, tests_run);
+    mu_run_test(test_graph_sum_terms_other_parent, tests_run);
+    mu_run_test(test_graph_references, tests_run);
+    mu_run_test(test_graph_deep_chain, tests_run);
 #endif /* PROFILE_ONLY */
 
 #ifdef PROFILE_ONLY

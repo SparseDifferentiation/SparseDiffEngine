@@ -111,6 +111,7 @@ typedef struct expr
     Expr_Work *work;
     bool has_params;              /* subtree has an updatable parameter */
     bool needs_parameter_refresh; /* cached parameter data is stale */
+    int pass_id;                  /* scratch index of a graph pass; else 0 */
 
 } expr;
 

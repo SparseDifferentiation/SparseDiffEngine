@@ -122,7 +122,11 @@ if(NOT SKBUILD)
         tests/test_helpers.c
         tests/numerical_diff.c
     )
-    target_include_directories(all_tests PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+    # src/ gives the tests access to the private engine headers (vectorize/)
+    target_include_directories(all_tests PRIVATE
+        ${PROJECT_SOURCE_DIR}/tests
+        ${PROJECT_SOURCE_DIR}/src
+    )
     target_link_libraries(all_tests dnlp_diff)
     
     if(PROFILE_ONLY)
