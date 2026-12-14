@@ -24,7 +24,9 @@
 /* defined in graph.c */
 typedef struct Graph Graph;
 
-/* Retains every node. Uses expr->pass_id as scratch and resets it to 0. */
+/* Retains every node. Uses expr->pass_id as scratch and resets it to 0. Nodes
+   are numbered from 1, children before parents: the roots are walked in order,
+   and the child slots of a node from last to first. */
 Graph *new_graph(expr **roots, int n_roots);
 void free_graph(Graph *graph);
 
@@ -53,7 +55,8 @@ const int *graph_child_ids(const Graph *graph, int id);
    to right, and their number in n_terms. For ((a + b) + c) + d, the terms of
    the outermost add are a, b, c and d. Returns NULL if the node is not an add,
    or is an inner add of such a sum. An add with several parents starts a sum
-   of its own. The caller frees the result with sp_free. */
+   of its own, where every child slot that holds it and every place it has in
+   the roots counts as a parent. The caller frees the result with sp_free. */
 int *graph_chain_term_ids(const Graph *graph, int id, int *n_terms);
 
 #endif /* VECTORIZE_GRAPH_H */

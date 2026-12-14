@@ -31,11 +31,15 @@ typedef struct Partition Partition;
    {3} and {4}. */
 Partition *new_partition_fixed_order(const uint64_t *key, int n);
 
-/* Splits items that may be reordered. Items with the same key and the same
-   subkey form a group. Groups that are too small are pooled with others of the
-   same key, and what is still too small is split into single items. Groups are
-   ordered by their first item. In a pooled group, items with the same subkey
-   are neighbours. With a minimum of 3 and all subkeys equal, the keys
+/* Splits items that may be reordered, in three steps.
+   1. Items with the same key and the same subkey form a group, if there are
+      at least VECTORIZE_MIN_GROUP of them.
+   2. Of the items left, those with the same key are pooled into one group, if
+      there are at least VECTORIZE_MIN_GROUP of them.
+   3. Every item still left is a group of its own.
+   Groups are ordered by their smallest item. The items of a group are in
+   increasing order, except in a pooled group, where they are ordered by subkey
+   and then by position. With a minimum of 3 and all subkeys equal, the keys
    7 9 7 9 7 9 5 give the groups {0, 2, 4}, {1, 3, 5} and {6}. */
 Partition *new_partition_free_order(const uint64_t *key, const uint64_t *subkey,
                                     int n);

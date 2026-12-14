@@ -29,11 +29,13 @@ Concatenator *new_concatenator(void);
 /* Releases the nodes it built. */
 void free_concatenator(Concatenator *concatenator);
 
-/* Returns one node whose value is the values of the k nodes, one after the
-   other. The k nodes must have the same shape. For cos(a), cos(b) and cos(c)
-   it is cos(hstack(a, b, c)). If no rule fits the nodes, it is an hstack of
-   them. Asking again for the same k nodes returns the same node. The result is
-   owned by the concatenator, and the k nodes must outlive it. */
+/* Returns one node whose values are the values of the k nodes, one after the
+   other. Its shape is not defined (see as_shape in utils.h). For cos(a),
+   cos(b) and cos(c) it is cos(hstack(a, b, c)). If no rule fits the nodes, it
+   is an hstack of them. Nodes of different atoms or shapes fit no rule.
+   Asking again for the same k nodes in the same order returns the same node.
+   The concatenator holds a reference to the result, and the k nodes must
+   outlive it. */
 expr *concat_nodes(Concatenator *concatenator, expr **nodes, int k);
 
 /* Same, but returns NULL if no rule fits the nodes. Uses the concatenator for

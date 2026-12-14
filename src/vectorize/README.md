@@ -48,9 +48,11 @@ There are two ways to ask, depending on the list:
 Read the result with `partition_n_groups` and `partition_group`.
 
 `pass.c` uses the sig of a node as its key and the sources as its subkey. A
-group of one item is left alone, and a larger group is merged into one node.
-The args of an hstack and the constraints are fixed-order lists, and the terms
-of a sum are a free-order list.
+group of one item is left alone, and for a larger group it asks the
+concatenator for one node. The args of an hstack and the constraints are
+fixed-order lists, and the terms of a sum are a free-order list. For a
+fixed-order list the concatenator may answer that no rule fits, and then the
+items of the group stay as they are.
 
 ## concat.h
 
@@ -84,4 +86,5 @@ children of a node whether it is an hstack or not.
 3. For each group to merge, ask the concatenator for one node.
 4. Put the results back into the graph.
 
-The graph record, the partition and the concatenator do not know about each other.
+The graph record, the partition and the concatenator do not know about each
+other.
