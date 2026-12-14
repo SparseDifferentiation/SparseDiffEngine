@@ -513,7 +513,7 @@ const char *test_vectorize_shared_chain_two_roots(void)
     expr *out[2] = {roots[0], roots[1]};
     expr_retain(roots[0]);
     expr_retain(roots[1]);
-    mu_assert("two roots", vectorize_exprs(out, 2, 2) == 2);
+    mu_assert("two roots", vectorize_exprs(out, 2, NULL, 0) == 0);
     mu_assert("objective kept, rewired", out[0] == roots[0]);
     mu_assert("constraint kept, rewired", out[1] == roots[1]);
     expr *sum_node = roots[1]->left;
@@ -865,7 +865,7 @@ const char *test_vectorize_two_concats_one_leader(void)
     expr *out[2] = {roots[0], roots[1]};
     expr_retain(roots[0]);
     expr_retain(roots[1]);
-    mu_assert("two roots", vectorize_exprs(out, 2, 2) == 2);
+    mu_assert("two roots", vectorize_exprs(out, 2, NULL, 0) == 0);
     mu_assert("both vectorized",
               out[0]->left->type == ATOM_SUM && out[1]->left->type == ATOM_SUM);
     free_expr(out[0]); /* the old roots were released by the pass */

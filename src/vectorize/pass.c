@@ -24,6 +24,7 @@
 #include "vectorize.h"
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 
 /* No node is destroyed while the pass runs: the graph holds every node it was
    given, replacement[] its entries and the concatenator what it built. */
@@ -238,19 +239,20 @@ static void rewrite_node(Pass *p, int id)
     p->replacement[id] = replacement;
 }
 
-/* Writes the new roots to the front of 'roots' and returns their number. The
-   roots after the first n_separate are a concatenation: neighbours that a
-   rule merges become one root. Takes no reference to the new roots. */
-static int rewrite_roots(Pass *p, expr **roots, int n_roots, int n_separate)
+/* Writes the new roots to 'separate' and to the front of 'concat', and
+   returns the new number of roots in 'concat': neighbours there that a rule
+   merges become one root. The roots of the graph are those of 'separate'
+   followed by those of 'concat'. Takes no reference to the new roots. */
+static int rewrite_roots(Pass *p, expr **separate, int n_separate, expr **concat,
+                         int n)
 {
     for (int i = 0; i < n_separate; i++)
     {
-        roots[i] = p->replacement[graph_root_id(p->graph, i)];
+        separate[i] = p->replacement[graph_root_id(p->graph, i)];
     }
-    int n = n_roots - n_separate;
-    if (n <= 0)
+    if (n == 0)
     {
-        return n_roots;
+        return 0;
     }
     expr **items = (expr **) sp_malloc((size_t) n * sizeof(expr *));
     uint64_t *sig = (uint64_t *) sp_malloc((size_t) n * sizeof(uint64_t));
@@ -262,17 +264,28 @@ static int rewrite_roots(Pass *p, expr **roots, int n_roots, int n_separate)
     }
     Partition *partition = new_partition_fixed_order(sig, n);
     int n_pieces;
-    merge_groups(p, partition, try_concat_nodes, items, n, roots + n_separate,
-                 &n_pieces);
+    merge_groups(p, partition, try_concat_nodes, items, n, concat, &n_pieces);
     free_partition(partition);
     sp_free(sig);
     sp_free(items);
-    return n_separate + n_pieces;
+    return n_pieces;
 }
 
-int vectorize_exprs(expr **roots, int n_roots, int n_separate)
+int vectorize_exprs(expr **separate, int n_separate, expr **concat, int n_concat)
 {
+    /* the graph takes one list of roots */
+    int n_roots = n_separate + n_concat;
+    expr **roots = (expr **) sp_malloc((size_t) n_roots * sizeof(expr *));
+    if (n_separate > 0)
+    {
+        memcpy(roots, separate, (size_t) n_separate * sizeof(expr *));
+    }
+    if (n_concat > 0)
+    {
+        memcpy(roots + n_separate, concat, (size_t) n_concat * sizeof(expr *));
+    }
     Graph *graph = new_graph(roots, n_roots);
+    sp_free(roots);
     int n = graph_n_nodes(graph);
     Pass p;
     p.graph = graph;
@@ -284,13 +297,17 @@ int vectorize_exprs(expr **roots, int n_roots, int n_separate)
     {
         rewrite_node(&p, id);
     }
-    int n_out = rewrite_roots(&p, roots, n_roots, n_separate);
+    int n_out = rewrite_roots(&p, separate, n_separate, concat, n_concat);
 
     /* the caller's references move from the roots it passed in to the roots
        it gets back */
+    for (int i = 0; i < n_separate; i++)
+    {
+        expr_retain(separate[i]);
+    }
     for (int i = 0; i < n_out; i++)
     {
-        expr_retain(roots[i]);
+        expr_retain(concat[i]);
     }
     for (int i = 0; i < n_roots; i++)
     {
@@ -310,6 +327,6 @@ int vectorize_exprs(expr **roots, int n_roots, int n_separate)
 
 expr *vectorize_expr(expr *root)
 {
-    vectorize_exprs(&root, 1, 1);
+    vectorize_exprs(&root, 1, NULL, 0);
     return root;
 }

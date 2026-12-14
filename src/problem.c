@@ -47,61 +47,36 @@ static inline void store_roots(problem *prob, expr *objective, expr **constraint
     }
 }
 
-/* Run the vectorization pass (vectorize.h) on the roots, store what it returns
-   in the problem and record its time in the stats.
+/* Run the vectorization pass (vectorize.h) on the roots that the problem
+   stores, and record its time in the stats. The pass takes over the
+   problem's references and leaves it one to each new root.
 
-   All of them go through the pass in one call, so a subexpression used by
+   All roots go through the pass in one call, so a subexpression used by
    several is rewritten once and stays shared. The pass may merge constraints:
    n scalar constraints built by a loop come back as one constraint of size n,
    with row i equal to the old constraint i. */
-static inline void store_vectorized_roots(problem *prob, expr *objective,
-                                          expr **constraints, int n_constraints)
+static inline void vectorize_stored_roots(problem *prob)
 {
     /* timed with the release of what the pass replaced */
     Timer timer;
     clock_gettime(CLOCK_MONOTONIC, &timer.start);
-    int n = 1 + n_constraints;
-    expr **roots = (expr **) sp_malloc(n * sizeof(expr *));
-    roots[0] = objective;
-    if (n_constraints > 0)
-    {
-        memcpy(roots + 1, constraints, n_constraints * sizeof(expr *));
-    }
-
-    /* the problem's reference to each root; the pass takes them over and
-       returns the new roots with one reference each */
-    for (int i = 0; i < n; i++)
-    {
-        expr_retain(roots[i]);
-    }
-    int n_new = vectorize_exprs(roots, n, 1);
-    prob->objective = roots[0];
-    prob->n_constraints = n_new - 1;
-    if (prob->n_constraints > 0)
-    {
-        prob->constraints =
-            (expr **) sp_malloc(prob->n_constraints * sizeof(expr *));
-        memcpy(prob->constraints, roots + 1, prob->n_constraints * sizeof(expr *));
-    }
-    sp_free(roots);
+    prob->n_constraints =
+        vectorize_exprs(&prob->objective, 1, prob->constraints, prob->n_constraints);
     clock_gettime(CLOCK_MONOTONIC, &timer.end);
     prob->stats.time_vectorize = GET_ELAPSED_SECONDS(timer);
 }
 
 /* Store the objective and constraints in the problem, which holds one
-   reference on each. With vectorize set they go through the vectorization
-   pass first, and the problem stores what the pass returns. */
+   reference on each. With vectorize set they then go through the
+   vectorization pass, and the problem holds what the pass returns. */
 static void set_objective_and_constraints(problem *prob, expr *objective,
                                           expr **constraints, int n_constraints,
                                           bool vectorize)
 {
+    store_roots(prob, objective, constraints, n_constraints);
     if (vectorize)
     {
-        store_vectorized_roots(prob, objective, constraints, n_constraints);
-    }
-    else
-    {
-        store_roots(prob, objective, constraints, n_constraints);
+        vectorize_stored_roots(prob);
     }
 
     prob->total_constraint_size = 0;
