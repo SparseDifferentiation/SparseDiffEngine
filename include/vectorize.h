@@ -56,8 +56,10 @@
  * of atom means adding its rule to src/vectorize/rules.c; the univariate atoms
  * built on new_elementwise need nothing.
  *
- * The pass must run before jacobian_init / wsum_hess_init. It changes the
- * order of summation, so values agree to rounding only.
+ * The pass changes the child pointers of the nodes it keeps instead of copying
+ * them, so it must run before jacobian_init / wsum_hess_init and must not be
+ * given nodes of an initialized problem. It changes the order of summation, so
+ * values agree to rounding only.
  */
 
 /* Smaller groups are left alone, so that hand-vectorized code such as

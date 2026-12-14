@@ -24,8 +24,8 @@ can ask for:
   `cos(x[0])` and `cos(x[7])` (`graph_sig`);
 - its sources, a number that is equal for nodes that read from the same arrays
   (`graph_sources`);
-- the terms of the chain of adds it heads, if it heads one
-  (`graph_chain_term_ids`). This is how `a + b + c + ...`, stored as nested
+- the terms of the sum that starts at it, if one does
+  (`graph_sum_term_ids`). This is how `a + b + c + ...`, stored as nested
   binary adds, is seen as one list of terms.
 
 `graph_root_id` gives the id of each root.

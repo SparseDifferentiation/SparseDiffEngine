@@ -48,15 +48,17 @@ uint64_t graph_sig(const Graph *graph, int id);
    sources. */
 uint64_t graph_sources(const Graph *graph, int id);
 
-/* Returns the ids of the node's original children. The id is 0 for an empty slot. */
-const int *graph_child_ids(const Graph *graph, int id);
+/* Returns the ids of the node's original children, one per child slot, and
+   their number in n_children. The id is 0 for an empty slot. Owned by the
+   graph. */
+const int *graph_child_ids(const Graph *graph, int id, int *n_children);
 
 /* Returns the ids of the terms of the sum that starts at node 'id', from left
    to right, and their number in n_terms. For ((a + b) + c) + d, the terms of
    the outermost add are a, b, c and d. Returns NULL if the node is not an add,
    or is an inner add of such a sum. An add with several parents starts a sum
    of its own, where every child slot that holds it and every place it has in
-   the roots counts as a parent. The caller frees the result with sp_free. */
-int *graph_chain_term_ids(const Graph *graph, int id, int *n_terms);
+   the roots counts as a parent. Owned by the graph. */
+const int *graph_sum_term_ids(const Graph *graph, int id, int *n_terms);
 
 #endif /* VECTORIZE_GRAPH_H */
