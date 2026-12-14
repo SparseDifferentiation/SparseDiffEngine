@@ -63,7 +63,8 @@ static int gt_terms_are(const Graph *graph, const expr *head, expr **terms, int 
 static int gt_starts_no_sum(const Graph *graph, const expr *node)
 {
     int n_terms;
-    return graph_sum_term_ids(graph, gt_id(graph, node), &n_terms) == NULL;
+    return graph_sum_term_ids(graph, gt_id(graph, node), &n_terms) == NULL &&
+           n_terms == 0;
 }
 
 /* cos(x[0]) + cos(x[1]): the right child is numbered before the left one, and
@@ -118,6 +119,7 @@ const char *test_graph_roots(void)
     return 0;
 }
 
+/* One id per child slot, 0 for an empty slot. */
 const char *test_graph_child_ids(void)
 {
     expr *x = gt_x();
@@ -150,6 +152,7 @@ const char *test_graph_child_ids(void)
     return 0;
 }
 
+/* The sig depends on the atoms and the shapes, not on the indices. */
 const char *test_graph_sig(void)
 {
     expr *x = gt_x();
@@ -183,6 +186,7 @@ const char *test_graph_sig(void)
     return 0;
 }
 
+/* The sources tell the arrays apart, and the sig does not. */
 const char *test_graph_sources(void)
 {
     expr *x = gt_x();

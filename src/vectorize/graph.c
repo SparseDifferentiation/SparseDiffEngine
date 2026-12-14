@@ -23,7 +23,7 @@
 
 typedef struct
 {
-    expr *node; /* the graph record holds one reference */
+    expr *node; /* the graph holds one reference */
     uint64_t sig;
     uint64_t sources;
     int first_child; /* where its child ids start in Graph.child */
@@ -38,9 +38,9 @@ struct Graph
     int *child;      /* the child ids of all nodes; 0 for an empty slot */
     int *root;       /* root[i] is the id of roots[i] */
     int *term;       /* the term ids of all sums, stored like child */
-    int *first_term; /* by id: where its terms start in term, -1 if the
-                        node does not start a sum */
-    int *n_terms;    /* by id: the number of its terms */
+    int *first_term; /* by id: where its terms start in term; first_term[n + 1]
+                        ends the terms of node n. A node that starts no sum
+                        has no terms */
     int n_roots;
 };
 
@@ -63,6 +63,8 @@ static void *reserve(void *v, int n, int *cap, size_t size)
     *cap = 2 * n + 64;
     return sp_realloc(v, (size_t) *cap * size);
 }
+
+/* Appends x to v, which has n elements. */
 #define PUSH(v, n, cap, x)                                                          \
     ((v) = reserve(v, n, &(cap), sizeof *(v)), (v)[(n)++] = (x))
 
@@ -182,8 +184,7 @@ static void mark_inner_adds(Graph *graph, int n_child)
    nodes below it that are not inner adds, from left to right. */
 static void collect_terms(Graph *graph)
 {
-    graph->first_term = (int *) sp_malloc(((size_t) graph->n + 1) * sizeof(int));
-    graph->n_terms = (int *) sp_malloc(((size_t) graph->n + 1) * sizeof(int));
+    graph->first_term = (int *) sp_malloc(((size_t) graph->n + 2) * sizeof(int));
     int *stack = NULL;
     int cap_stack = 0;
     int n_term = 0;
@@ -191,13 +192,11 @@ static void collect_terms(Graph *graph)
     for (int id = 1; id <= graph->n; id++)
     {
         const Node_info *info = &graph->nodes[id];
-        graph->first_term[id] = -1;
-        graph->n_terms[id] = 0;
+        graph->first_term[id] = n_term;
         if (info->node->type != ATOM_ADD || info->inner_add)
         {
             continue;
         }
-        graph->first_term[id] = n_term;
         int n_stack = 0;
         PUSH(stack, n_stack, cap_stack, id);
         while (n_stack > 0)
@@ -213,8 +212,8 @@ static void collect_terms(Graph *graph)
             PUSH(stack, n_stack, cap_stack, children[1]);
             PUSH(stack, n_stack, cap_stack, children[0]);
         }
-        graph->n_terms[id] = n_term - graph->first_term[id];
     }
+    graph->first_term[graph->n + 1] = n_term;
     sp_free(stack);
 }
 
@@ -264,7 +263,6 @@ void free_graph(Graph *graph)
     sp_free(graph->root);
     sp_free(graph->term);
     sp_free(graph->first_term);
-    sp_free(graph->n_terms);
     sp_free(graph);
 }
 
@@ -302,10 +300,7 @@ const int *graph_child_ids(const Graph *graph, int id, int *n_children)
 
 const int *graph_sum_term_ids(const Graph *graph, int id, int *n_terms)
 {
-    *n_terms = graph->n_terms[id];
-    if (graph->first_term[id] == -1)
-    {
-        return NULL;
-    }
-    return graph->term + graph->first_term[id];
+    const int *first = graph->first_term + id;
+    *n_terms = first[1] - first[0];
+    return *n_terms > 0 ? graph->term + first[0] : NULL;
 }
