@@ -47,8 +47,8 @@ struct Pass
 {
     Node_info *info; /* 1-based: the nodes under the roots */
     int n_info, cap_info;
-    Concat_memo memo; /* the concatenations built so far */
-    expr **held;      /* one reference to each, dropped when the pass ends */
+    Concat_cache cache; /* the concatenations built so far */
+    expr **held;        /* one reference to each, dropped when the pass ends */
     int n_held, cap_held;
     int depth; /* of the recursion in vec_concat */
 };
@@ -78,7 +78,7 @@ static void hold(Pass *p, expr *node)
    ------------------------------------------------------------------------ */
 
 /* vec_concat: what is the same for every kind of node. Look up a concatenation built
-   before (concat_memo.c), try the rules (rules.c), fall back to an hstack, and
+   before (concat_cache.c), try the rules (rules.c), fall back to an hstack, and
    remember the result. */
 
 /* vec_concat recurses down the terms; below this depth it hstacks what is left */
@@ -92,7 +92,7 @@ expr *vec_concat(Pass *p, expr **nodes, int k)
     {
         return nodes[0];
     }
-    expr *z = concat_memo_find(&p->memo, nodes, k);
+    expr *z = concat_cache_find(&p->cache, nodes, k);
     if (z != NULL)
     {
         return z;
@@ -107,7 +107,7 @@ expr *vec_concat(Pass *p, expr **nodes, int k)
     {
         z = new_hstack(nodes, k, nodes[0]->n_vars);
     }
-    concat_memo_add(&p->memo, nodes, k, z);
+    concat_cache_add(&p->cache, nodes, k, z);
     hold(p, z);
     return z;
 }
@@ -556,18 +556,25 @@ static void rewrite_nodes(Pass *p)
 
 /* Put each root's replacement in its place. The roots after the first
    n_separate are a concatenation: runs of isomorphic ones are merged. Returns
-   the new number of roots. */
+   the new number of roots. The caller's references move with them: from the
+   roots it passed in to the roots it gets back. */
 static int replace_roots(Pass *p, expr **roots, int n_roots, int n_separate)
 {
     uint64_t *sig = (uint64_t *) sp_malloc(n_roots * sizeof(uint64_t));
     for (int i = 0; i < n_roots; i++)
     {
-        sig[i] = p->info[roots[i]->pass_id].sig;
-        roots[i] = p->info[roots[i]->pass_id].replacement;
+        const Node_info *info = &p->info[roots[i]->pass_id];
+        sig[i] = info->sig;
+        free_expr(roots[i]); /* the caller's reference; the pass still holds it */
+        roots[i] = info->replacement;
     }
     int n_out = n_separate + concat_runs(p, roots + n_separate, sig + n_separate,
                                          n_roots - n_separate, false);
     sp_free(sig);
+    for (int i = 0; i < n_out; i++)
+    {
+        expr_retain(roots[i]);
+    }
     return n_out;
 }
 
@@ -579,7 +586,7 @@ static void end_pass(Pass *p)
     {
         p->info[i].node->pass_id = 0;
     }
-    free_concat_memo(&p->memo);
+    free_concat_cache(&p->cache);
     for (int i = 0; i < p->n_held; i++)
     {
         free_expr(p->held[i]);
@@ -595,10 +602,6 @@ int vectorize_exprs(expr **roots, int n_roots, int n_separate)
     mark_chains(&p);
     rewrite_nodes(&p);
     int n_out = replace_roots(&p, roots, n_roots, n_separate);
-    for (int i = 0; i < n_out; i++)
-    {
-        expr_retain(roots[i]); /* the caller's reference to the new root */
-    }
     end_pass(&p);
     return n_out;
 }

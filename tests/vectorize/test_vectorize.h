@@ -56,9 +56,7 @@ static void vt_fill_u(double *u, int n)
 static expr *vt_vectorize(expr *root)
 {
     expr_retain(root);
-    expr *v = vectorize_expr(root);
-    free_expr(root);
-    return v;
+    return vectorize_expr(root);
 }
 
 static expr *vt_check(expr *root, const double *u, int *ok)
@@ -516,8 +514,6 @@ const char *test_vectorize_shared_chain_two_roots(void)
     expr_retain(roots[0]);
     expr_retain(roots[1]);
     mu_assert("two roots", vectorize_exprs(out, 2, 2) == 2);
-    free_expr(out[0]); /* the roots are unchanged: one reference is enough */
-    free_expr(out[1]);
     mu_assert("objective kept, rewired", out[0] == roots[0]);
     mu_assert("constraint kept, rewired", out[1] == roots[1]);
     expr *sum_node = roots[1]->left;
@@ -872,9 +868,7 @@ const char *test_vectorize_two_concats_one_leader(void)
     mu_assert("two roots", vectorize_exprs(out, 2, 2) == 2);
     mu_assert("both vectorized",
               out[0]->left->type == ATOM_SUM && out[1]->left->type == ATOM_SUM);
-    free_expr(roots[0]);
-    free_expr(roots[1]);
-    free_expr(out[0]);
+    free_expr(out[0]); /* the old roots were released by the pass */
     free_expr(out[1]);
     return 0;
 }

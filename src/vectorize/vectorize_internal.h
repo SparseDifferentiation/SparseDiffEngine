@@ -21,7 +21,7 @@
 /* What the files of the vectorization pass share (see include/vectorize.h
    for the design): pass.c decides which nodes to merge and builds their
    concatenation, rules.c holds the rules that merge k nodes of one atom into
-   one, and concat_memo.c is the table of the concatenations built so far. */
+   one, and concat_cache.c is the table of the concatenations built so far. */
 
 #include "atoms/affine.h"
 #include "expr.h"
@@ -44,24 +44,24 @@ expr *vec_concat(Pass *p, expr **nodes, int k);
 expr *vec_try_concat(Pass *p, expr **nodes, int k);
 
 /* The concatenations built so far, keyed on the list of nodes that were
-   concatenated (concat_memo.c). A zeroed Concat_memo is an empty one. It holds
+   concatenated (concat_cache.c). A zeroed Concat_cache is an empty one. It holds
    no reference to the nodes: the pass keeps them alive. */
-typedef struct Concat_memo_slot Concat_memo_slot;
+typedef struct Concat_cache_slot Concat_cache_slot;
 typedef struct
 {
-    Concat_memo_slot *slots; /* hash table; cap is 0 or a power of two */
-    int n, cap;              /* entries, slots */
-} Concat_memo;
+    Concat_cache_slot *slots; /* hash table; cap is 0 or a power of two */
+    int n, cap;               /* entries, slots */
+} Concat_cache;
 
 /* the concatenation of these k nodes, or NULL when it is not in the table */
-expr *concat_memo_find(const Concat_memo *memo, expr **nodes, int k);
+expr *concat_cache_find(const Concat_cache *cache, expr **nodes, int k);
 
 /* remember z as the concatenation of these k nodes, which is not in the table
    yet */
-void concat_memo_add(Concat_memo *memo, expr **nodes, int k, expr *z);
+void concat_cache_add(Concat_cache *cache, expr **nodes, int k, expr *z);
 
 /* frees the table, not the nodes in it */
-void free_concat_memo(Concat_memo *memo);
+void free_concat_cache(Concat_cache *cache);
 
 /* h with x mixed in: the hash of a sequence is built one element at a time */
 static inline uint64_t hash_combine(uint64_t h, uint64_t x)
