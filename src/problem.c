@@ -47,17 +47,9 @@ static inline void store_roots(problem *prob, expr *objective, expr **constraint
     }
 }
 
-/* Run the vectorization pass (vectorize.h) on the roots that the problem
-   stores, and record its time in the stats. The pass takes over the
-   problem's references and leaves it one to each new root.
-
-   All roots go through the pass in one call, so a subexpression used by
-   several is rewritten once and stays shared. The pass may merge constraints:
-   n scalar constraints built by a loop come back as one constraint of size n,
-   with row i equal to the old constraint i. */
+/* Runs the vectorization pass on the stored roots and records its time. */
 static inline void vectorize_stored_roots(problem *prob)
 {
-    /* timed with the release of what the pass replaced */
     Timer timer;
     clock_gettime(CLOCK_MONOTONIC, &timer.start);
     prob->n_constraints =
