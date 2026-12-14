@@ -83,7 +83,8 @@ Partition *new_partition_fixed_order(const uint64_t *key, int n)
 
 static int by_key_subkey_pos(const void *pa, const void *pb)
 {
-    const Item *a = (const Item *) pa, *b = (const Item *) pb;
+    const Item *a = (const Item *) pa;
+    const Item *b = (const Item *) pb;
     if (a->key != b->key)
     {
         return a->key < b->key ? -1 : 1;
@@ -97,7 +98,8 @@ static int by_key_subkey_pos(const void *pa, const void *pb)
 
 static int by_group_subkey_pos(const void *pa, const void *pb)
 {
-    const Item *a = (const Item *) pa, *b = (const Item *) pb;
+    const Item *a = (const Item *) pa;
+    const Item *b = (const Item *) pb;
     if (a->group != b->group)
     {
         return a->group - b->group;
