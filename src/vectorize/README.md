@@ -6,8 +6,7 @@ vectorized expression, here `sum(cos(x))`. The public entry point is in
 `include/vectorize.h`.
 
 This folder splits the pass into a few parts. Each part has a header that
-describes what it offers. Only the headers exist so far; the implementations
-come next.
+describes what it offers.
 
 ## graph.h
 
