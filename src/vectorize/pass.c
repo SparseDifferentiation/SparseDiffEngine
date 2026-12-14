@@ -28,34 +28,34 @@
 
 /* ------------------------------------------------------------------------
    The pass state: info[node->pass_id] for every node under the roots,
-   numbered children first. The pass holds a reference to these nodes, to
-   their replacements and to every concatenation, so nothing is freed while it runs.
+   numbered children first, and a table of the concatenations built so far.
+   The pass holds a reference to these nodes, to their replacements and to
+   every concatenation, so nothing is freed while it runs.
    ------------------------------------------------------------------------ */
 typedef struct
 {
     expr *node;
-    expr *replacement; /* the node's replacement (itself until it is rewritten) */
-    uint64_t sig;      /* structure of the subtree: equal for isomorphic nodes */
-    uint64_t sources;  /* the nodes that the subtree's index nodes read from */
-    int n_parents;     /* references from other nodes' children, and from roots */
-    int first_memo; /* 1 + index of the last concatenation built with this node first
-                     */
+    expr *replacement;    /* the node's replacement (itself until it is rewritten) */
+    uint64_t sig;         /* structure of the subtree: equal for isomorphic nodes */
+    uint64_t sources;     /* the nodes that the subtree's index nodes read from */
+    int n_parents;        /* references from other nodes' children, and from roots */
     bool in_parent_chain; /* an add that is part of its only parent's chain */
 } Node_info;
 
+/* One slot of the table of concatenations; nodes is NULL in an empty slot */
 typedef struct
 {
     expr **nodes; /* a copy of the k nodes */
     int k;
+    uint64_t hash; /* of the k nodes */
     expr *concat;
-    int next; /* 1 + index of the next concatenation with the same first node */
 } Concat_memo;
 
 struct Pass
 {
-    Node_info *info; /* 1-based: the nodes under the roots, then nodes of the pass */
+    Node_info *info; /* 1-based: the nodes under the roots */
     int n_info, cap_info;
-    Concat_memo *memo;
+    Concat_memo *memo; /* hash table; cap_memo is 0 or a power of two */
     int n_memo, cap_memo;
     int depth; /* of the recursion in vec_concat */
 };
@@ -72,16 +72,94 @@ static inline void *grow(void *v, int n, int *cap, size_t size)
 }
 #define PUSH(v, n, cap, x) ((v) = grow(v, n, &(cap), sizeof *(v)), (v)[(n)++] = (x))
 
-/* give node the next number and a fresh Node_info */
-static inline Node_info *add_info(Pass *p, expr *node)
+static uint64_t hash_combine(uint64_t h, uint64_t x)
 {
-    p->info =
-        (Node_info *) grow(p->info, p->n_info + 1, &p->cap_info, sizeof(Node_info));
-    node->pass_id = ++p->n_info;
-    Node_info *info = &p->info[p->n_info];
-    memset(info, 0, sizeof(Node_info));
-    info->node = info->replacement = node;
-    return info;
+    x *= 0x9E3779B97F4A7C15ull;
+    x ^= x >> 29;
+    h ^= x;
+    h *= 0xBF58476D1CE4E5B9ull;
+    h ^= h >> 32;
+    return h;
+}
+
+/* ------------------------------------------------------------------------
+   The table of concatenations: a hash table with open addressing, keyed on
+   the list of nodes that were concatenated (their addresses, in order)
+   ------------------------------------------------------------------------ */
+static uint64_t hash_nodes(expr **nodes, int k)
+{
+    uint64_t h = (uint64_t) k;
+    for (int j = 0; j < k; j++)
+    {
+        h = hash_combine(h, (uint64_t) (uintptr_t) nodes[j]);
+    }
+    return h;
+}
+
+/* The slot of these k nodes: the one that holds them, or else the empty one
+   where they go. The table is never full. */
+static Concat_memo *memo_slot(const Pass *p, expr **nodes, int k, uint64_t hash)
+{
+    uint64_t mask = (uint64_t) p->cap_memo - 1;
+    for (uint64_t i = hash & mask;; i = (i + 1) & mask)
+    {
+        Concat_memo *slot = &p->memo[i];
+        if (slot->nodes == NULL)
+        {
+            return slot;
+        }
+        if (slot->hash == hash && slot->k == k &&
+            memcmp(slot->nodes, nodes, k * sizeof(expr *)) == 0)
+        {
+            return slot;
+        }
+    }
+}
+
+/* double the table and move its entries to their new slots */
+static void grow_memo(Pass *p)
+{
+    Concat_memo *old = p->memo;
+    int old_cap = p->cap_memo;
+    p->cap_memo = old_cap > 0 ? 2 * old_cap : 64;
+    p->memo = (Concat_memo *) sp_calloc(p->cap_memo, sizeof(Concat_memo));
+    for (int i = 0; i < old_cap; i++)
+    {
+        if (old[i].nodes != NULL)
+        {
+            *memo_slot(p, old[i].nodes, old[i].k, old[i].hash) = old[i];
+        }
+    }
+    sp_free(old);
+}
+
+/* the concatenation of these k nodes, if it was built before */
+static expr *find_concat(const Pass *p, expr **nodes, int k)
+{
+    if (p->n_memo == 0)
+    {
+        return NULL;
+    }
+    return memo_slot(p, nodes, k, hash_nodes(nodes, k))->concat;
+}
+
+/* Remember z as the concatenation of these k nodes, which is not in the table
+   yet; the pass holds a reference to it */
+static void remember_concat(Pass *p, expr **nodes, int k, expr *z)
+{
+    if (2 * (p->n_memo + 1) > p->cap_memo)
+    {
+        grow_memo(p); /* keeps the table at most half full */
+    }
+    uint64_t hash = hash_nodes(nodes, k);
+    Concat_memo *slot = memo_slot(p, nodes, k, hash);
+    slot->nodes = (expr **) sp_malloc(k * sizeof(expr *));
+    memcpy(slot->nodes, nodes, k * sizeof(expr *));
+    slot->k = k;
+    slot->hash = hash;
+    slot->concat = z;
+    expr_retain(z);
+    p->n_memo++;
 }
 
 /* ------------------------------------------------------------------------
@@ -94,44 +172,6 @@ static inline Node_info *add_info(Pass *p, expr *node)
 
 /* vec_concat recurses down the terms; below this depth it hstacks what is left */
 #define MAX_CONCAT_DEPTH 1000
-
-/* The concatenation of these k nodes, if it was built before. They are remembered
-   in a list under their first node. */
-static expr *find_concat(Pass *p, expr **nodes, int k)
-{
-    if (nodes[0]->pass_id == 0)
-    {
-        return NULL; /* a node the pass created, not yet in a concatenation */
-    }
-    int entry = p->info[nodes[0]->pass_id].first_memo;
-    while (entry > 0)
-    {
-        Concat_memo *memo = &p->memo[entry - 1];
-        if (memo->k == k && memcmp(memo->nodes, nodes, k * sizeof(expr *)) == 0)
-        {
-            return memo->concat;
-        }
-        entry = memo->next;
-    }
-    return NULL;
-}
-
-/* Remember z as the concatenation of these k nodes; the pass holds a reference to it
- */
-static void remember_concat(Pass *p, expr **nodes, int k, expr *z)
-{
-    if (nodes[0]->pass_id == 0)
-    {
-        add_info(p, nodes[0]);
-    }
-    Node_info *first = &p->info[nodes[0]->pass_id];
-    Concat_memo memo = {(expr **) sp_malloc(k * sizeof(expr *)), k, z,
-                        first->first_memo};
-    memcpy(memo.nodes, nodes, k * sizeof(expr *));
-    expr_retain(z);
-    PUSH(p->memo, p->n_memo, p->cap_memo, memo);
-    first->first_memo = p->n_memo;
-}
 
 /* Each concatenation is built once, so shared subexpressions stay shared and the
    work follows the DAG, not its expansion */
@@ -179,16 +219,6 @@ static expr **child_slot(expr *node, int i)
     return i == 0 ? &node->left : &node->right;
 }
 
-static uint64_t hash_combine(uint64_t h, uint64_t x)
-{
-    x *= 0x9E3779B97F4A7C15ull;
-    x ^= x >> 29;
-    h ^= x;
-    h *= 0xBF58476D1CE4E5B9ull;
-    h ^= h >> 32;
-    return h;
-}
-
 /* Give node (whose children are numbered) its number and its Node_info:
 
    sig        hash of the subtree's structure: the atom's type, the shape and the
@@ -228,7 +258,12 @@ static void record_node(Pass *p, expr *node)
     {
         sources = (uint64_t) node->left->pass_id; /* the array it reads from */
     }
-    Node_info *info = add_info(p, node);
+    p->info =
+        (Node_info *) grow(p->info, p->n_info + 1, &p->cap_info, sizeof(Node_info));
+    node->pass_id = ++p->n_info;
+    Node_info *info = &p->info[node->pass_id];
+    memset(info, 0, sizeof(Node_info));
+    info->node = info->replacement = node;
     info->sig = sig;
     info->sources = sources;
     expr_retain(node); /* the pass's reference, dropped when it ends */
@@ -389,8 +424,8 @@ static Chain_term *collect_chain_terms(Pass *p, expr *head, int *n_terms)
     while (n_stack > 0)
     {
         expr **slot = stack[--n_stack];
-        Node_info info = p->info[(*slot)->pass_id];
-        if (info.in_parent_chain)
+        const Node_info *info = &p->info[(*slot)->pass_id];
+        if (info->in_parent_chain)
         {
             PUSH(stack, n_stack, cap_stack, &(*slot)->right);
             PUSH(stack, n_stack, cap_stack, &(*slot)->left);
@@ -402,8 +437,8 @@ static Chain_term *collect_chain_terms(Pass *p, expr *head, int *n_terms)
             continue; /* the `total = 0` a loop starts from */
         }
         terms = (Chain_term *) grow(terms, n, &cap, sizeof(Chain_term));
-        terms[n].sig = info.sig;
-        terms[n].sources = info.sources;
+        terms[n].sig = info->sig;
+        terms[n].sources = info->sources;
         terms[n].pos = n;
         terms[n++].node = *slot;
     }
@@ -539,14 +574,13 @@ int vectorize_exprs(expr **roots, int n_roots, int n_separate)
     {
         number_nodes(&p, roots[i]);
     }
-    int n_original = p.n_info; /* the nodes under the roots */
     for (int i = 0; i < n_roots; i++)
     {
         p.info[roots[i]->pass_id].n_parents++;
     }
     /* an add whose only parent is an add belongs to that parent's chain; a
        shared add starts its own chain */
-    for (int i = 1; i <= n_original; i++)
+    for (int i = 1; i <= p.n_info; i++)
     {
         expr *node = p.info[i].node;
         if (node->type == ATOM_ADD)
@@ -561,7 +595,7 @@ int vectorize_exprs(expr **roots, int n_roots, int n_separate)
     }
 
     /* children first: a node's children are final when it is rewritten */
-    for (int i = 1; i <= n_original; i++)
+    for (int i = 1; i <= p.n_info; i++)
     {
         expr *node = p.info[i].node, *replacement = node;
         if (p.info[i].in_parent_chain)
@@ -579,8 +613,7 @@ int vectorize_exprs(expr **roots, int n_roots, int n_separate)
             redirect_to_replacement(&p, &node->left);
             redirect_to_replacement(&p, &node->right);
         }
-        p.info[i].replacement =
-            replacement; /* after the call: vec_concat moves p.info */
+        p.info[i].replacement = replacement;
         if (replacement != node)
         {
             expr_retain(replacement);
@@ -604,16 +637,15 @@ int vectorize_exprs(expr **roots, int n_roots, int n_separate)
     {
         expr_retain(roots[i]);
     }
-    for (int i = n_original + 1; i <= p.n_info; i++)
+    for (int i = 0; i < p.cap_memo; i++)
     {
-        p.info[i].node->pass_id = 0;
+        if (p.memo[i].nodes != NULL)
+        {
+            free_expr(p.memo[i].concat);
+            sp_free(p.memo[i].nodes);
+        }
     }
-    for (int i = 0; i < p.n_memo; i++)
-    {
-        free_expr(p.memo[i].concat);
-        sp_free(p.memo[i].nodes);
-    }
-    for (int i = 1; i <= n_original; i++)
+    for (int i = 1; i <= p.n_info; i++)
     {
         expr *node = p.info[i].node;
         node->pass_id = 0;
