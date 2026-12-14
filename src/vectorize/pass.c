@@ -43,22 +43,12 @@ typedef struct
     bool in_parent_chain; /* an add that is part of its only parent's chain */
 } Node_info;
 
-/* One slot of the table of concatenations; nodes is NULL in an empty slot */
-typedef struct
-{
-    expr **nodes; /* a copy of the k nodes */
-    int k;
-    uint64_t hash; /* of the k nodes */
-    expr *concat;
-} Concat_memo;
-
 struct Pass
 {
     Node_info *info; /* 1-based: the nodes under the roots */
     int n_info, cap_info;
-    Concat_memo *memo; /* hash table; cap_memo is 0 or a power of two */
-    int n_memo, cap_memo;
-    expr **held; /* one reference to each, dropped when the pass ends */
+    Concat_memo memo; /* the concatenations built so far */
+    expr **held;      /* one reference to each, dropped when the pass ends */
     int n_held, cap_held;
     int depth; /* of the recursion in vec_concat */
 };
@@ -83,103 +73,13 @@ static void hold(Pass *p, expr *node)
     PUSH(p->held, p->n_held, p->cap_held, node);
 }
 
-static uint64_t hash_combine(uint64_t h, uint64_t x)
-{
-    x *= 0x9E3779B97F4A7C15ull;
-    x ^= x >> 29;
-    h ^= x;
-    h *= 0xBF58476D1CE4E5B9ull;
-    h ^= h >> 32;
-    return h;
-}
-
-/* ------------------------------------------------------------------------
-   The table of concatenations: a hash table with open addressing, keyed on
-   the list of nodes that were concatenated (their addresses, in order)
-   ------------------------------------------------------------------------ */
-static uint64_t hash_nodes(expr **nodes, int k)
-{
-    uint64_t h = (uint64_t) k;
-    for (int j = 0; j < k; j++)
-    {
-        h = hash_combine(h, (uint64_t) (uintptr_t) nodes[j]);
-    }
-    return h;
-}
-
-/* The slot of these k nodes: the one that holds them, or else the empty one
-   where they go. The table is never full. */
-static Concat_memo *memo_slot(const Pass *p, expr **nodes, int k, uint64_t hash)
-{
-    uint64_t mask = (uint64_t) p->cap_memo - 1;
-    for (uint64_t i = hash & mask;; i = (i + 1) & mask)
-    {
-        Concat_memo *slot = &p->memo[i];
-        if (slot->nodes == NULL)
-        {
-            return slot;
-        }
-        if (slot->hash == hash && slot->k == k &&
-            memcmp(slot->nodes, nodes, k * sizeof(expr *)) == 0)
-        {
-            return slot;
-        }
-    }
-}
-
-/* double the table and move its entries to their new slots */
-static void grow_memo(Pass *p)
-{
-    Concat_memo *old = p->memo;
-    int old_cap = p->cap_memo;
-    p->cap_memo = old_cap > 0 ? 2 * old_cap : 64;
-    p->memo = (Concat_memo *) sp_calloc(p->cap_memo, sizeof(Concat_memo));
-    for (int i = 0; i < old_cap; i++)
-    {
-        if (old[i].nodes != NULL)
-        {
-            *memo_slot(p, old[i].nodes, old[i].k, old[i].hash) = old[i];
-        }
-    }
-    sp_free(old);
-}
-
-/* the concatenation of these k nodes, if it was built before */
-static expr *find_concat(const Pass *p, expr **nodes, int k)
-{
-    if (p->n_memo == 0)
-    {
-        return NULL;
-    }
-    return memo_slot(p, nodes, k, hash_nodes(nodes, k))->concat;
-}
-
-/* Remember z as the concatenation of these k nodes, which is not in the table
-   yet */
-static void remember_concat(Pass *p, expr **nodes, int k, expr *z)
-{
-    if (2 * (p->n_memo + 1) > p->cap_memo)
-    {
-        grow_memo(p); /* keeps the table at most half full */
-    }
-    uint64_t hash = hash_nodes(nodes, k);
-    Concat_memo *slot = memo_slot(p, nodes, k, hash);
-    slot->nodes = (expr **) sp_malloc(k * sizeof(expr *));
-    memcpy(slot->nodes, nodes, k * sizeof(expr *));
-    slot->k = k;
-    slot->hash = hash;
-    slot->concat = z;
-    hold(p, z);
-    p->n_memo++;
-}
-
 /* ------------------------------------------------------------------------
    Concatenation
    ------------------------------------------------------------------------ */
 
 /* vec_concat: what is the same for every kind of node. Look up a concatenation built
-   before, try the rules (rules.c), fall back to an hstack, and remember the
-   result. */
+   before (concat_memo.c), try the rules (rules.c), fall back to an hstack, and
+   remember the result. */
 
 /* vec_concat recurses down the terms; below this depth it hstacks what is left */
 #define MAX_CONCAT_DEPTH 1000
@@ -192,7 +92,7 @@ expr *vec_concat(Pass *p, expr **nodes, int k)
     {
         return nodes[0];
     }
-    expr *z = find_concat(p, nodes, k);
+    expr *z = concat_memo_find(&p->memo, nodes, k);
     if (z != NULL)
     {
         return z;
@@ -207,7 +107,8 @@ expr *vec_concat(Pass *p, expr **nodes, int k)
     {
         z = new_hstack(nodes, k, nodes[0]->n_vars);
     }
-    remember_concat(p, nodes, k, z);
+    concat_memo_add(&p->memo, nodes, k, z);
+    hold(p, z);
     return z;
 }
 
@@ -678,16 +579,12 @@ static void end_pass(Pass *p)
     {
         p->info[i].node->pass_id = 0;
     }
-    for (int i = 0; i < p->cap_memo; i++)
-    {
-        sp_free(p->memo[i].nodes);
-    }
+    free_concat_memo(&p->memo);
     for (int i = 0; i < p->n_held; i++)
     {
         free_expr(p->held[i]);
     }
     sp_free(p->held);
-    sp_free(p->memo);
     sp_free(p->info);
 }
 
