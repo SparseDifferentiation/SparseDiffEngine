@@ -31,4 +31,9 @@ bool is_constant(const expr *node);
 /* z if it has shape (d1, d2), else a reshape of z. */
 expr *as_shape(expr *z, int d1, int d2);
 
+/* Child slots of a node: the args of an hstack, else left and right. A slot
+   can be NULL. */
+int n_child_slots(const expr *node);
+expr **child_slot(expr *node, int i);
+
 #endif /* VECTORIZE_UTILS_H */

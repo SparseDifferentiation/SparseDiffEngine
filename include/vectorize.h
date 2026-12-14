@@ -41,11 +41,11 @@
  *
  * The pass has five parts, each in a file of its own in src/vectorize/:
  *
- *   snapshot       what the input looks like: the nodes numbered children
+ *   graph          what the input looks like: the nodes numbered children
  *                  first, a signature for each (a hash of its atom, its shape
  *                  and its children's signatures, but of no data, so the n
  *                  terms cos(x[i]) get one signature), and the chains of adds
- *   grouping       which items of a list go together, from their signatures
+ *   partition      which items of a list go together, from their signatures
  *   concatenation  one node that computes the concatenation of k nodes
  *   rules          how k nodes of one kind of atom become one
  *   pass           finds the lists (the terms of a chain, the args of an

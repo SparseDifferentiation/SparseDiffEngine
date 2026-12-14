@@ -9,7 +9,7 @@ This folder splits the pass into a few parts. Each part has a header that
 describes what it offers. Only the headers exist so far; the implementations
 come next.
 
-## snapshot.h
+## graph.h
 
 A record of the expression graph as it was before the pass changed anything.
 The pass rewires the graph while it works, so it needs a stable picture of the
@@ -18,16 +18,16 @@ original to look things up in.
 Every node gets an id from 1 to n, with children before parents. For an id you
 can ask for:
 
-- the node itself (`snapshot_node`);
-- the ids of its children (`snapshot_child_ids`);
-- its key, which is equal for nodes that look alike (`snapshot_key`);
+- the node itself (`graph_node`);
+- the ids of its children (`graph_child_ids`);
+- its key, which is equal for nodes that look alike (`graph_key`);
 - the terms of the chain of adds it heads, if it heads one
-  (`snapshot_chain_term_ids`). This is how `a + b + c + ...`, stored as nested
+  (`graph_chain_term_ids`). This is how `a + b + c + ...`, stored as nested
   binary adds, is seen as one list of terms.
 
-`snapshot_root_id` gives the id of each root.
+`graph_root_id` gives the id of each root.
 
-## grouping.h
+## partition.h
 
 Decides which items of a list belong together. It only looks at keys and never
 at expressions.
@@ -38,12 +38,12 @@ into one.
 
 There are two ways to ask, depending on the list:
 
-- `new_grouping_fixed_order` for lists whose order matters (the args of an
+- `new_partition_fixed_order` for lists whose order matters (the args of an
   hstack, the constraints). Only neighbours can be grouped.
-- `new_grouping_free_order` for lists that can be reordered (the terms of a
+- `new_partition_free_order` for lists that can be reordered (the terms of a
   sum). Items are grouped wherever they are in the list.
 
-Read the result with `grouping_n_groups` and `grouping_group`.
+Read the result with `partition_n_groups` and `partition_group`.
 
 ## concat.h
 
@@ -54,25 +54,26 @@ them stacked together.
   (for example, k `cos` nodes become one `cos` over the stacked children) and
   falls back to a plain hstack otherwise. Asking twice for the same k nodes
   gives the same node back, so shared subexpressions stay shared.
-- `concat_nodes_by_rule` returns a node only if a rule fits, and `NULL`
+- `try_concat_nodes` returns a node only if a rule fits, and `NULL`
   otherwise. Use it when an hstack would be no improvement.
 
 The rules themselves, one per kind of atom, live in `rules.c`.
 
 ## utils.h
 
-Three small helpers used by more than one part: `hash_combine`, `is_constant`
-and `as_shape`.
+Small helpers used by more than one part: `hash_combine`, `is_constant`,
+`as_shape`, and `n_child_slots` with `child_slot`, which go through the
+children of a node whether it is an hstack or not.
 
 ## How the parts fit together
 
 `pass.c` drives everything and is the only file that uses the other parts:
 
-1. Take a snapshot of the graph.
+1. Record the graph (`new_graph`).
 2. Visit the nodes in id order. For each list found (the terms of a chain, the
    args of an hstack, and finally the roots), get the items' keys from the
-   snapshot and ask grouping for the groups.
+   graph record and ask for a partition of the list.
 3. For each group to merge, ask the concatenator for one node.
 4. Put the results back into the graph.
 
-The snapshot, grouping and the concatenator do not know about each other.
+The graph record, the partition and the concatenator do not know about each other.

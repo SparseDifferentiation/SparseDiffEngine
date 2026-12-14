@@ -20,23 +20,25 @@
 
 #include "expr.h"
 
-/* Builds concatenations of nodes and remembers them, so that each is built
-   once. Opaque: only concat.c looks inside. */
+/* Builds the node that replaces k nodes, and remembers what it built. Defined
+   in concat.c. */
 typedef struct Concatenator Concatenator;
 
 Concatenator *new_concatenator(void);
 
-/* Releases the concatenations it built. */
-void free_concatenator(Concatenator *c);
+/* Releases the nodes it built. */
+void free_concatenator(Concatenator *concatenator);
 
-/* A node whose flat (column-major) value is the concatenation of k nodes of
-   equal shape: by a rule if one applies, else an hstack of the nodes. The same
-   k nodes give the same node again. The result is owned by the concatenator,
-   and the k nodes must outlive it. */
-expr *concat_nodes(Concatenator *c, expr **nodes, int k);
+/* Returns one node whose value is the values of the k nodes, one after the
+   other. The k nodes must have the same shape. For cos(a), cos(b) and cos(c)
+   it is cos(hstack(a, b, c)). If no rule fits the nodes, it is an hstack of
+   them. Asking again for the same k nodes returns the same node. The result is
+   owned by the concatenator, and the k nodes must outlive it. */
+expr *concat_nodes(Concatenator *concatenator, expr **nodes, int k);
 
-/* Same, but by a rule only: NULL if no rule applies. Not remembered, and the
-   result may be floating. Implemented in rules.c. */
-expr *concat_nodes_by_rule(Concatenator *c, expr **nodes, int k);
+/* Same, but returns NULL if no rule fits the nodes. Uses the concatenator for
+   the children of the nodes. The result itself is not remembered or owned by
+   the concatenator: the caller retains it to keep it. Defined in rules.c. */
+expr *try_concat_nodes(Concatenator *concatenator, expr **nodes, int k);
 
 #endif /* VECTORIZE_CONCAT_H */
