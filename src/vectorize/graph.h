@@ -19,7 +19,7 @@
 #define VECTORIZE_GRAPH_H
 
 #include "expr.h"
-#include "partition.h"
+#include <stdint.h>
 
 /* defined in graph.c */
 typedef struct Graph Graph;
@@ -37,9 +37,14 @@ expr *graph_node(const Graph *graph, int id);
 /* Returns the id of the i-th root. */
 int graph_root_id(const Graph *graph, int i);
 
-/* Returns the key of a node. (Two nodes have the same key if their expressions
-   have the same structure and read from the same arrays.) */
-Node_key graph_key(const Graph *graph, int id);
+/* Returns the sig of a node: a hash of the structure of its expression (the
+   atoms and shapes, but no data). cos(x[0]) and cos(x[7]) have the same sig. */
+uint64_t graph_sig(const Graph *graph, int id);
+
+/* Returns the sources of a node: a hash of the arrays that its expression
+   reads from. cos(x[0]) and cos(y[0]) have the same sig but not the same
+   sources. */
+uint64_t graph_sources(const Graph *graph, int id);
 
 /* Returns the ids of the node's original children. The id is 0 for an empty slot. */
 const int *graph_child_ids(const Graph *graph, int id);

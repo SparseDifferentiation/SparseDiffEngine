@@ -20,7 +20,10 @@ can ask for:
 
 - the node itself (`graph_node`);
 - the ids of its children (`graph_child_ids`);
-- its key, which is equal for nodes that look alike (`graph_key`);
+- its sig, a number that is equal for nodes with the same structure, such as
+  `cos(x[0])` and `cos(x[7])` (`graph_sig`);
+- its sources, a number that is equal for nodes that read from the same arrays
+  (`graph_sources`);
 - the terms of the chain of adds it heads, if it heads one
   (`graph_chain_term_ids`). This is how `a + b + c + ...`, stored as nested
   binary adds, is seen as one list of terms.
@@ -29,21 +32,25 @@ can ask for:
 
 ## partition.h
 
-Decides which items of a list belong together. It only looks at keys and never
-at expressions.
-
-You give it the keys of n items and get back groups. A group is either a single
-item, to be left alone, or at least `VECTORIZE_MIN_GROUP` items, to be merged
-into one.
+Splits a list of n items into groups. It knows nothing about expressions: each
+item is given by two numbers, a key and a subkey, and the answer is groups of
+item indices. A group is either a single item or at least
+`VECTORIZE_MIN_GROUP` items.
 
 There are two ways to ask, depending on the list:
 
-- `new_partition_fixed_order` for lists whose order matters (the args of an
-  hstack, the constraints). Only neighbours can be grouped.
-- `new_partition_free_order` for lists that can be reordered (the terms of a
-  sum). Items are grouped wherever they are in the list.
+- `new_partition_fixed_order` for lists whose order matters. Only neighbours
+  with the same key can form a group.
+- `new_partition_free_order` for lists that can be reordered. Items with the
+  same key and subkey form a group wherever they are in the list, and groups
+  that are too small are pooled by key alone.
 
 Read the result with `partition_n_groups` and `partition_group`.
+
+`pass.c` uses the sig of a node as its key and the sources as its subkey. A
+group of one item is left alone, and a larger group is merged into one node.
+The args of an hstack and the constraints are fixed-order lists, and the terms
+of a sum are a free-order list.
 
 ## concat.h
 
@@ -71,8 +78,9 @@ children of a node whether it is an hstack or not.
 
 1. Record the graph (`new_graph`).
 2. Visit the nodes in id order. For each list found (the terms of a chain, the
-   args of an hstack, and finally the roots), get the items' keys from the
-   graph record and ask for a partition of the list.
+   args of an hstack, and finally the roots), get the items' sigs and sources
+   from the graph record and ask for a partition of the list, with the sigs as
+   keys and the sources as subkeys.
 3. For each group to merge, ask the concatenator for one node.
 4. Put the results back into the graph.
 

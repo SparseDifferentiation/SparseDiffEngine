@@ -20,39 +20,33 @@
 
 #include <stdint.h>
 
-/* Key of a node. Two nodes have the same key if their expressions have the
-   same structure and read from the same arrays. */
-typedef struct
-{
-    uint64_t sig;     /* the structure: atoms and shapes, but no data */
-    uint64_t sources; /* the arrays that the index nodes read from */
-} Node_key;
-
-/* A list of items split into groups. A group has one item, which is left
-   alone, or at least VECTORIZE_MIN_GROUP items, which are merged into one
-   node. Defined in partition.c. */
+/* The items 0, ..., n-1 split into groups. Every item is in exactly one group.
+   A group has one item or at least VECTORIZE_MIN_GROUP items. Defined in
+   partition.c. */
 typedef struct Partition Partition;
 
-/* Groups items whose order must be kept (hstack args, constraints). At least
-   VECTORIZE_MIN_GROUP neighbours with the same sig form a group. Every other
-   item is a group of its own. */
-Partition *new_partition_fixed_order(const Node_key *keys, int n);
+/* Splits items whose order must be kept. At least VECTORIZE_MIN_GROUP
+   neighbours with the same key form a group. Every other item is a group of
+   its own. With a minimum of 3, the keys 7 7 7 9 7 give the groups {0, 1, 2},
+   {3} and {4}. */
+Partition *new_partition_fixed_order(const uint64_t *key, int n);
 
-/* Groups items that may be reordered (terms of a sum). Items with the same key
-   form a group. Groups that are too small are pooled with others of the same
-   sig, and what is still too small is split into single items. For
-   cos(x[0]) + exp(x[0]) + cos(x[1]) + exp(x[1]) + ... the groups are the cos
-   terms and the exp terms. Groups are ordered by their first item. In a pooled
-   group, items with the same sources are neighbours. */
-Partition *new_partition_free_order(const Node_key *keys, int n);
+/* Splits items that may be reordered. Items with the same key and the same
+   subkey form a group. Groups that are too small are pooled with others of the
+   same key, and what is still too small is split into single items. Groups are
+   ordered by their first item. In a pooled group, items with the same subkey
+   are neighbours. With a minimum of 3 and all subkeys equal, the keys
+   7 9 7 9 7 9 5 give the groups {0, 2, 4}, {1, 3, 5} and {6}. */
+Partition *new_partition_free_order(const uint64_t *key, const uint64_t *subkey,
+                                    int n);
 
 void free_partition(Partition *partition);
 
 /* Returns the number of groups. */
 int partition_n_groups(const Partition *partition);
 
-/* Returns the items of group g, as indices into keys, and their number in
-   n_items. Owned by the partition. */
+/* Returns the items of group g and their number in n_items. Owned by the
+   partition. */
 const int *partition_group(const Partition *partition, int g, int *n_items);
 
 #endif /* VECTORIZE_PARTITION_H */
