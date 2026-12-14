@@ -21,6 +21,7 @@
 #include "sparsediff_linalg/matrix_vstack.h"
 #include "sparsediff_linalg/tracked_alloc.h"
 #include "subexpr.h"
+#include "vectorize.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -46,15 +47,29 @@ static inline void store_roots(problem *prob, expr *objective, expr **constraint
     }
 }
 
+/* Runs the vectorization pass on the stored roots and records its time. */
+static inline void vectorize_stored_roots(problem *prob)
+{
+    Timer timer;
+    clock_gettime(CLOCK_MONOTONIC, &timer.start);
+    prob->n_constraints =
+        vectorize_exprs(&prob->objective, 1, prob->constraints, prob->n_constraints);
+    clock_gettime(CLOCK_MONOTONIC, &timer.end);
+    prob->stats.time_vectorize = GET_ELAPSED_SECONDS(timer);
+}
+
 /* Store the objective and constraints in the problem, which holds one
-   reference on each. `vectorize` is a placeholder for the vectorization pass,
-   which is not in yet: the roots are stored as given whatever its value. */
+   reference on each. With vectorize set they then go through the
+   vectorization pass, and the problem holds what the pass returns. */
 static void set_objective_and_constraints(problem *prob, expr *objective,
                                           expr **constraints, int n_constraints,
                                           bool vectorize)
 {
-    (void) vectorize;
     store_roots(prob, objective, constraints, n_constraints);
+    if (vectorize)
+    {
+        vectorize_stored_roots(prob);
+    }
 
     prob->total_constraint_size = 0;
     for (int i = 0; i < prob->n_constraints; i++)
@@ -252,6 +267,7 @@ static inline void print_end_message(const Diff_engine_stats *stats)
 #endif
 
     printf("\nTiming (seconds):\n");
+    printf("  Vectorization pass:                  %8.3f\n", stats->time_vectorize);
     printf("  Derivative structure (sparsity):     %8.3f\n",
            stats->time_init_derivatives);
     printf("  Jacobian evaluation:                 %8.3f\n",
@@ -265,9 +281,10 @@ static inline void print_end_message(const Diff_engine_stats *stats)
     printf("  Constraints evaluation:              %8.3f\n",
            stats->time_forward_constraints);
 
-    double total_time = stats->time_init_derivatives + stats->time_eval_jacobian +
-                        stats->time_eval_gradient + stats->time_eval_hessian +
-                        stats->time_forward_obj + stats->time_forward_constraints;
+    double total_time = stats->time_vectorize + stats->time_init_derivatives +
+                        stats->time_eval_jacobian + stats->time_eval_gradient +
+                        stats->time_eval_hessian + stats->time_forward_obj +
+                        stats->time_forward_constraints;
 
     printf("  ----------------------------------------------\n");
     printf("  Total differentiation time:          %8.3f\n", total_time);
