@@ -47,8 +47,8 @@ struct Pass
 {
     Node_info *info; /* 1-based: the nodes under the roots */
     int n_info, cap_info;
-    Concat_memo memo; /* the concatenations built so far */
-    expr **held;      /* one reference to each, dropped when the pass ends */
+    Concat_cache cache; /* the concatenations built so far */
+    expr **held;        /* one reference to each, dropped when the pass ends */
     int n_held, cap_held;
     int depth; /* of the recursion in vec_concat */
 };
@@ -78,7 +78,7 @@ static void hold(Pass *p, expr *node)
    ------------------------------------------------------------------------ */
 
 /* vec_concat: what is the same for every kind of node. Look up a concatenation built
-   before (concat_memo.c), try the rules (rules.c), fall back to an hstack, and
+   before (concat_cache.c), try the rules (rules.c), fall back to an hstack, and
    remember the result. */
 
 /* vec_concat recurses down the terms; below this depth it hstacks what is left */
@@ -92,7 +92,7 @@ expr *vec_concat(Pass *p, expr **nodes, int k)
     {
         return nodes[0];
     }
-    expr *z = concat_memo_find(&p->memo, nodes, k);
+    expr *z = concat_cache_find(&p->cache, nodes, k);
     if (z != NULL)
     {
         return z;
@@ -107,7 +107,7 @@ expr *vec_concat(Pass *p, expr **nodes, int k)
     {
         z = new_hstack(nodes, k, nodes[0]->n_vars);
     }
-    concat_memo_add(&p->memo, nodes, k, z);
+    concat_cache_add(&p->cache, nodes, k, z);
     hold(p, z);
     return z;
 }
@@ -579,7 +579,7 @@ static void end_pass(Pass *p)
     {
         p->info[i].node->pass_id = 0;
     }
-    free_concat_memo(&p->memo);
+    free_concat_cache(&p->cache);
     for (int i = 0; i < p->n_held; i++)
     {
         free_expr(p->held[i]);
