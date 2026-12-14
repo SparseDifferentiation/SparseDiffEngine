@@ -994,6 +994,46 @@ const char *test_vectorize_few_entries_of_large_arrays(void)
     return 0;
 }
 
+/* One chain with three groups, interleaved: cos of the entries of three small
+   arrays (too few per array for a group each, so one group over the three),
+   exp(x_i) and cos(x_i). The groups are summed in the order of their first
+   terms, whatever their hashes are. */
+const char *test_vectorize_group_order(void)
+{
+    int n = 9, len = 3, n_vars = 18, ok;
+    double u[18];
+    vt_fill_u(u, n_vars);
+    expr *x = new_variable(n, 1, 0, n_vars);
+    expr *small_arrays[3];
+    for (int k = 0; k < 3; k++)
+    {
+        small_arrays[k] = new_variable(len, 1, n + k * len, n_vars);
+    }
+    expr *terms[27];
+    for (int i = 0; i < n; i++)
+    {
+        terms[3 * i] = new_cos(vt_idx(small_arrays[i % 3], i / 3));
+        terms[3 * i + 1] = new_exp(vt_idx(x, i));
+        terms[3 * i + 2] = new_cos(vt_idx(x, i));
+    }
+    expr *v = vt_check(vt_chain(terms, 3 * n), u, &ok);
+    mu_assert("group order numeric", ok);
+    mu_assert("three sums", v->type == ATOM_ADD && v->left->type == ATOM_ADD &&
+                                v->left->left->type == ATOM_SUM &&
+                                v->left->right->type == ATOM_SUM &&
+                                v->right->type == ATOM_SUM);
+    expr *first = v->left->left->left, *second = v->left->right->left;
+    expr *third = v->right->left;
+    mu_assert("first: cos over the three small arrays",
+              first->type == ATOM_COS && first->size == n &&
+                  first->left->type == ATOM_HSTACK &&
+                  ((hstack_expr *) first->left)->n_args == 3);
+    mu_assert("second: exp(x)", second->type == ATOM_EXP && second->left == x);
+    mu_assert("third: cos(x)", third->type == ATOM_COS && third->left == x);
+    free_expr(v);
+    return 0;
+}
+
 /* new_problem with vectorize off keeps the roots it is given */
 const char *test_vectorize_off(void)
 {

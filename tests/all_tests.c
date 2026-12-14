@@ -491,6 +491,7 @@ int main(void)
     mu_run_test(test_vectorize_min_group, tests_run);
     mu_run_test(test_vectorize_vector_terms, tests_run);
     mu_run_test(test_vectorize_few_entries_of_large_arrays, tests_run);
+    mu_run_test(test_vectorize_group_order, tests_run);
     mu_run_test(test_vectorize_off, tests_run);
 #endif /* PROFILE_ONLY */
 

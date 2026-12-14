@@ -270,6 +270,7 @@ typedef struct
 {
     uint64_t sig, sources;
     uint64_t group; /* set by group_terms */
+    bool pooled;    /* set by group_terms */
     int pos;
     expr *node;
 } Chain_term;
@@ -354,51 +355,61 @@ static Chain_term *collect_chain_terms(Pass *p, expr *head, int *n_terms)
     return terms;
 }
 
+/* The end of the run of terms that starts at `start`: the terms of its
+   signature and, with `same_sources`, of its sources too. The terms are sorted
+   by signature, then sources. */
+static int term_run_end(const Chain_term *terms, int start, int n, bool same_sources)
+{
+    int end = start + 1;
+    while (end < n && terms[end].sig == terms[start].sig &&
+           (!same_sources || terms[end].sources == terms[start].sources))
+    {
+        end++;
+    }
+    return end;
+}
+
 /* Sort the terms into groups and set each term's group: the terms of one
    signature that read the same arrays, if there are enough of them, and the
-   signature's other terms together. A group is named by the position of its
-   first term, which keeps the order of the sum independent of hash values. */
+   signature's other terms pooled together. A group is named by the position of
+   its first term, which keeps the order of the sum independent of hash values. */
 static void group_terms(Chain_term *terms, int n)
 {
     qsort(terms, n, sizeof(Chain_term), by_sig_sources_pos);
-    for (int sig_start = 0, sig_end; sig_start < n; sig_start = sig_end)
+
+    /* the terms of one signature that read the same arrays: a group, named by
+       its first term, or pooled when there are too few */
+    for (int start = 0, end; start < n; start = end)
     {
-        /* [sig_start, sig_end): the terms of one signature */
-        sig_end = sig_start + 1;
-        while (sig_end < n && terms[sig_end].sig == terms[sig_start].sig)
+        end = term_run_end(terms, start, n, true);
+        for (int i = start; i < end; i++)
         {
-            sig_end++;
+            terms[i].group = (uint64_t) terms[start].pos;
+            terms[i].pooled = end - start < VECTORIZE_MIN_GROUP;
         }
-        int rest_pos = n; /* first position among the small runs */
-        for (int src_start = sig_start, src_end; src_start < sig_end;
-             src_start = src_end)
+    }
+
+    /* the pooled terms of one signature: one group, named by its first term */
+    for (int start = 0, end; start < n; start = end)
+    {
+        end = term_run_end(terms, start, n, false);
+        uint64_t first = (uint64_t) n;
+        for (int i = start; i < end; i++)
         {
-            /* [src_start, src_end): those of them that read the same arrays */
-            src_end = src_start + 1;
-            while (src_end < sig_end &&
-                   terms[src_end].sources == terms[src_start].sources)
+            if (terms[i].pooled && terms[i].group < first)
             {
-                src_end++;
-            }
-            bool own_group = src_end - src_start >= VECTORIZE_MIN_GROUP;
-            if (!own_group && terms[src_start].pos < rest_pos)
-            {
-                rest_pos = terms[src_start].pos;
-            }
-            for (int i = src_start; i < src_end; i++)
-            {
-                terms[i].group =
-                    own_group ? (uint64_t) terms[src_start].pos : (uint64_t) n;
+                first = terms[i].group;
             }
         }
-        for (int i = sig_start; i < sig_end; i++)
+        for (int i = start; i < end; i++)
         {
-            if (terms[i].group == (uint64_t) n)
+            if (terms[i].pooled)
             {
-                terms[i].group = (uint64_t) rest_pos;
+                terms[i].group = first;
             }
         }
     }
+
     qsort(terms, n, sizeof(Chain_term), by_group_sources_pos);
 }
 
