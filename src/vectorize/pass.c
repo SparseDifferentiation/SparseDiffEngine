@@ -556,18 +556,25 @@ static void rewrite_nodes(Pass *p)
 
 /* Put each root's replacement in its place. The roots after the first
    n_separate are a concatenation: runs of isomorphic ones are merged. Returns
-   the new number of roots. */
+   the new number of roots. The caller's references move with them: from the
+   roots it passed in to the roots it gets back. */
 static int replace_roots(Pass *p, expr **roots, int n_roots, int n_separate)
 {
     uint64_t *sig = (uint64_t *) sp_malloc(n_roots * sizeof(uint64_t));
     for (int i = 0; i < n_roots; i++)
     {
-        sig[i] = p->info[roots[i]->pass_id].sig;
-        roots[i] = p->info[roots[i]->pass_id].replacement;
+        const Node_info *info = &p->info[roots[i]->pass_id];
+        sig[i] = info->sig;
+        free_expr(roots[i]); /* the caller's reference; the pass still holds it */
+        roots[i] = info->replacement;
     }
     int n_out = n_separate + concat_runs(p, roots + n_separate, sig + n_separate,
                                          n_roots - n_separate, false);
     sp_free(sig);
+    for (int i = 0; i < n_out; i++)
+    {
+        expr_retain(roots[i]);
+    }
     return n_out;
 }
 
@@ -595,10 +602,6 @@ int vectorize_exprs(expr **roots, int n_roots, int n_separate)
     mark_chains(&p);
     rewrite_nodes(&p);
     int n_out = replace_roots(&p, roots, n_roots, n_separate);
-    for (int i = 0; i < n_out; i++)
-    {
-        expr_retain(roots[i]); /* the caller's reference to the new root */
-    }
     end_pass(&p);
     return n_out;
 }

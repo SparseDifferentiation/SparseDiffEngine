@@ -68,20 +68,13 @@ static inline void store_vectorized_roots(problem *prob, expr *objective,
         memcpy(roots + 1, constraints, n_constraints * sizeof(expr *));
     }
 
-    /* the pass wants a reference held on what it is given */
+    /* the problem's reference to each root; the pass takes them over and
+       returns the new roots with one reference each */
     for (int i = 0; i < n; i++)
     {
         expr_retain(roots[i]);
     }
     int n_new = vectorize_exprs(roots, n, 1);
-    free_expr(objective);
-    for (int i = 0; i < n_constraints; i++)
-    {
-        free_expr(constraints[i]);
-    }
-
-    /* each root the pass returns carries a reference, which the problem takes
-       over */
     prob->objective = roots[0];
     prob->n_constraints = n_new - 1;
     if (prob->n_constraints > 0)

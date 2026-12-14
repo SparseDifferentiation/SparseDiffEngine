@@ -67,11 +67,13 @@
    constraints): runs of isomorphic ones are merged. Returns the new number
    of roots.
 
-   The caller must hold a reference to each root it passes in, and keeps it.
-   Each root returned carries a new reference that belongs to the caller. */
+   The pass takes over the caller's references: the caller must own one
+   reference for each root it passes in (two for a node passed twice), and
+   owns one for each root returned. A root the pass replaced or merged away
+   is released, so the caller must not use the old pointers afterwards. */
 int vectorize_exprs(expr **roots, int n_roots, int n_separate);
 
-/* One root:  expr *v = vectorize_expr(root);  free_expr(root); */
+/* One root:  root = vectorize_expr(root); */
 expr *vectorize_expr(expr *root);
 
 #endif /* VECTORIZE_H */
