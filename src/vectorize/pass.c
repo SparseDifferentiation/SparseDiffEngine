@@ -233,11 +233,17 @@ static void redirect_to_replacement(Pass *p, expr **slot)
     free_expr(old); /* drops the slot's reference; the pass still holds old */
 }
 
-/* Replace every run of at least VECTORIZE_MIN_GROUP nodes of equal group
-   by its concatenation (when `always` is false, only if a rule applies). Returns the
-   new length. */
-static int concat_runs(Pass *p, expr **nodes, const uint64_t *group, int n,
-                       bool always)
+/* how a run of nodes becomes one node: vec_concat (always does) or
+   vec_try_concat (NULL when no rule applies) */
+typedef expr *(*Concat_fn)(Pass *p, expr **nodes, int k);
+
+/* Replace every run of at least VECTORIZE_MIN_GROUP nodes of equal group by
+   its concatenation, when `concat` gives one; the other nodes stay as they
+   are. Returns the new length, which is n exactly when nothing was merged.
+   count[i] (count may be NULL) is the number of nodes that nodes[i] stands for
+   afterwards: 1 for a node that stayed, k for the concatenation of k nodes. */
+static int concat_runs(Pass *p, Concat_fn concat, expr **nodes,
+                       const uint64_t *group, int n, int *count)
 {
     int n_out = 0;
     for (int start = 0, end; start < n; start = end)
@@ -249,22 +255,22 @@ static int concat_runs(Pass *p, expr **nodes, const uint64_t *group, int n,
             end++;
         }
         int k = end - start;
-        expr *z = NULL;
-        if (k >= VECTORIZE_MIN_GROUP && always)
-        {
-            z = vec_concat(p, nodes + start, k);
-        }
-        else if (k >= VECTORIZE_MIN_GROUP)
-        {
-            z = vec_try_concat(p, nodes + start, k);
-        }
+        expr *z = k >= VECTORIZE_MIN_GROUP ? concat(p, nodes + start, k) : NULL;
         if (z != NULL)
         {
+            if (count != NULL)
+            {
+                count[n_out] = k;
+            }
             nodes[n_out++] = z;
             continue;
         }
         for (int i = start; i < end; i++)
         {
+            if (count != NULL)
+            {
+                count[n_out] = 1;
+            }
             nodes[n_out++] = nodes[i];
         }
     }
@@ -407,6 +413,30 @@ static void group_terms(Chain_term *terms, int n)
     qsort(terms, n, sizeof(Chain_term), by_group_sources_pos);
 }
 
+/* The sum of the pieces of a chain of head's shape, where pieces[i] is a term
+   (count[i] is 1) or the concatenation of count[i] terms */
+static expr *sum_chain_pieces(const expr *head, expr **pieces, const int *count,
+                              int n)
+{
+    expr *sum = NULL;
+    for (int i = 0; i < n; i++)
+    {
+        expr *z = pieces[i];
+        if (count[i] > 1 && head->size == 1)
+        {
+            z = new_sum(z, -1);
+        }
+        else if (count[i] > 1)
+        {
+            /* the sum of the blocks, as a node of the blocks' shape */
+            z = new_sum(as_shape(z, head->size, count[i]), 1);
+            z = new_reshape(z, head->d1, head->d2);
+        }
+        sum = sum != NULL ? new_add(sum, z) : z;
+    }
+    return sum;
+}
+
 /* A chain of adds: every large enough group of isomorphic terms becomes the
    sum of its concatenation. Returns head when there is no such group. */
 static expr *rewrite_chain(Pass *p, expr *head)
@@ -416,64 +446,57 @@ static expr *rewrite_chain(Pass *p, expr *head)
     group_terms(terms, n);
     expr **nodes = (expr **) sp_malloc(n * sizeof(expr *));
     uint64_t *group = (uint64_t *) sp_malloc(n * sizeof(uint64_t));
+    int *count = (int *) sp_malloc(n * sizeof(int));
     for (int i = 0; i < n; i++)
     {
         nodes[i] = terms[i].node;
         group[i] = terms[i].group;
     }
-    int n_out = concat_runs(p, nodes, group, n, true);
-    expr *sum = head;
-    for (int i = 0; i < n_out && n_out < n; i++)
-    {
-        /* a term has the chain's size; a concatenation of k terms has k times that
-         */
-        expr *z = nodes[i];
-        int k = z->size / head->size;
-        if (k > 1 && head->size == 1)
-        {
-            z = new_sum(z, -1);
-        }
-        else if (k > 1)
-        {
-            /* the sum of the blocks, as a node of the blocks' shape */
-            z = new_sum(as_shape(z, head->size, k), 1);
-            z = new_reshape(z, head->d1, head->d2);
-        }
-        sum = i > 0 ? new_add(sum, z) : z;
-    }
+    int n_out = concat_runs(p, vec_concat, nodes, group, n, count);
+    bool merged = n_out < n;
+    expr *sum = merged ? sum_chain_pieces(head, nodes, count, n_out) : head;
+    sp_free(count);
     sp_free(group);
     sp_free(nodes);
     sp_free(terms);
     return sum;
 }
 
-/* hstack: merge the runs of isomorphic args */
+/* hstack: merge the runs of isomorphic args. Returns node when there is no
+   run that a rule merges. */
 static expr *rewrite_hstack(Pass *p, expr *node)
 {
     hstack_expr *hs = (hstack_expr *) node;
     int n = hs->n_args;
     uint64_t *sig = (uint64_t *) sp_malloc(n * sizeof(uint64_t));
     expr **pieces = (expr **) sp_malloc(n * sizeof(expr *));
+    int *count = (int *) sp_malloc(n * sizeof(int));
     for (int i = 0; i < n; i++)
     {
         sig[i] = p->info[hs->args[i]->pass_id].sig;
         redirect_to_replacement(p, &hs->args[i]);
         pieces[i] = hs->args[i];
     }
-    int n_out = concat_runs(p, pieces, sig, n, false);
-    for (int i = 0; i < n_out && n_out < n; i++)
+    int n_out = concat_runs(p, vec_try_concat, pieces, sig, n, count);
+    bool merged = n_out < n;
+    for (int i = 0; i < n_out; i++)
     {
-        pieces[i] = as_shape(pieces[i], node->d1, pieces[i]->size / node->d1);
+        if (count[i] > 1)
+        {
+            /* a concatenation has no shape of its own: side by side, as args */
+            pieces[i] = as_shape(pieces[i], node->d1, pieces[i]->size / node->d1);
+        }
     }
     expr *replacement = node;
-    if (n_out == 1)
+    if (merged && n_out == 1)
     {
         replacement = pieces[0];
     }
-    else if (n_out < n)
+    else if (merged)
     {
         replacement = new_hstack(pieces, n_out, node->n_vars);
     }
+    sp_free(count);
     sp_free(pieces);
     sp_free(sig);
     return replacement;
@@ -568,8 +591,9 @@ static int replace_roots(Pass *p, expr **roots, int n_roots, int n_separate)
         free_expr(roots[i]); /* the caller's reference; the pass still holds it */
         roots[i] = info->replacement;
     }
-    int n_out = n_separate + concat_runs(p, roots + n_separate, sig + n_separate,
-                                         n_roots - n_separate, false);
+    int n_out =
+        n_separate + concat_runs(p, vec_try_concat, roots + n_separate,
+                                 sig + n_separate, n_roots - n_separate, NULL);
     sp_free(sig);
     for (int i = 0; i < n_out; i++)
     {
