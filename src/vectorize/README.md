@@ -48,10 +48,15 @@ Read the result with `partition_n_groups` and `partition_group`.
 
 `rewrite.c` uses the sig of a node as its key and the sources as its subkey. A
 group of one item is left alone, and for a larger group it asks the
-concatenator for one node. The args of an hstack and the constraints are
-fixed-order lists, and the terms of a sum are a free-order list. For a
-fixed-order list the concatenator may answer that no rule fits, and then the
-items of the group stay as they are.
+concatenator for one node. The args of an hstack are a fixed-order list, and
+the terms of a sum are a free-order list. For the args of an hstack the
+concatenator may answer that no rule fits, and then the items of the group stay
+as they are.
+
+The constraints are a free-order list too, but their rows must keep their
+order. If merging moves rows, the pieces are stacked and an index over the
+stack puts the rows back, so the constraints become one root. As for the args
+of an hstack, a group that no rule fits stays as it is.
 
 ## concat.h
 

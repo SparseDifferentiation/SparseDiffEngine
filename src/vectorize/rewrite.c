@@ -240,10 +240,49 @@ static void rewrite_node(Rewriter *rw, int id)
     rw->replacement[id] = replacement;
 }
 
+/* Returns one root for the pieces of the n items: an index over the hstack of
+   the pieces, which puts the rows back in the order of the items. order[q] is
+   the item whose rows come q-th in the pieces. */
+static expr *restore_row_order(expr **items, const int *order, int n, expr **pieces,
+                               int n_pieces)
+{
+    int *row_of_item = (int *) sp_malloc((size_t) n * sizeof(int));
+    int n_rows = 0;
+    for (int i = 0; i < n; i++)
+    {
+        row_of_item[i] = n_rows;
+        n_rows += items[i]->size;
+    }
+    int *rows = (int *) sp_malloc((size_t) n_rows * sizeof(int));
+    int offset = 0;
+    for (int q = 0; q < n; q++)
+    {
+        int size = items[order[q]]->size;
+        for (int t = 0; t < size; t++)
+        {
+            rows[row_of_item[order[q]] + t] = offset + t;
+        }
+        offset += size;
+    }
+    expr **flat = (expr **) sp_malloc((size_t) n_pieces * sizeof(expr *));
+    for (int p = 0; p < n_pieces; p++)
+    {
+        flat[p] = as_shape(pieces[p], 1, pieces[p]->size);
+    }
+    expr *stacked = new_hstack(flat, n_pieces, items[0]->n_vars);
+    expr *root = new_index(stacked, n_rows, 1, rows, n_rows);
+    sp_free(flat);
+    sp_free(rows);
+    sp_free(row_of_item);
+    return root;
+}
+
 /* Writes the new roots to 'separate' and to the front of 'concat', and
-   returns the new number of roots in 'concat': neighbours there that a rule
-   merges become one root. The roots of the graph are those of 'separate'
-   followed by those of 'concat'. Takes no reference to the new roots. */
+   returns the new number of roots in 'concat': roots there that a rule merges
+   become one root, wherever they are in the list. If that moves rows, 'concat'
+   gets a single root with the rows in their old order. The roots of the graph
+   are those of 'separate' followed by those of 'concat'. Takes no reference to
+   the new roots. */
 static int rewrite_roots(Rewriter *rw, expr **separate, int n_separate,
                          expr **concat, int n)
 {
@@ -256,20 +295,59 @@ static int rewrite_roots(Rewriter *rw, expr **separate, int n_separate,
         return 0;
     }
     expr **items = (expr **) sp_malloc((size_t) n * sizeof(expr *));
+    expr **pieces = (expr **) sp_malloc((size_t) n * sizeof(expr *));
     uint64_t *sig = (uint64_t *) sp_malloc((size_t) n * sizeof(uint64_t));
+    uint64_t *sources = (uint64_t *) sp_malloc((size_t) n * sizeof(uint64_t));
     for (int i = 0; i < n; i++)
     {
         int id = graph_root_id(rw->graph, n_separate + i);
         items[i] = rw->replacement[id];
         sig[i] = graph_sig(rw->graph, id);
+        sources[i] = graph_sources(rw->graph, id);
     }
-    Partition *partition = new_partition_fixed_order(sig, n);
+    Partition *partition = new_partition_free_order(sig, sources, n);
     int n_pieces;
-    merge_groups(rw, partition, try_concat_nodes, items, n, concat, &n_pieces);
+    bool merged =
+        merge_groups(rw, partition, try_concat_nodes, items, n, pieces, &n_pieces);
+
+    /* the pieces hold the items in the order of the partition */
+    int *order = (int *) sp_malloc((size_t) n * sizeof(int));
+    bool in_order = true;
+    int n_groups = partition_n_groups(partition);
+    for (int g = 0, q = 0; g < n_groups; g++)
+    {
+        int k;
+        const int *group = partition_group(partition, g, &k);
+        for (int i = 0; i < k; i++, q++)
+        {
+            order[q] = group[i];
+            in_order = in_order && group[i] == q;
+        }
+    }
+
+    int n_out;
+    if (!merged)
+    {
+        memcpy(concat, items, (size_t) n * sizeof(expr *));
+        n_out = n;
+    }
+    else if (in_order)
+    {
+        memcpy(concat, pieces, (size_t) n_pieces * sizeof(expr *));
+        n_out = n_pieces;
+    }
+    else
+    {
+        concat[0] = restore_row_order(items, order, n, pieces, n_pieces);
+        n_out = 1;
+    }
+    sp_free(order);
     free_partition(partition);
+    sp_free(sources);
     sp_free(sig);
+    sp_free(pieces);
     sp_free(items);
-    return n_pieces;
+    return n_out;
 }
 
 int vectorize_exprs(expr **separate, int n_separate, expr **concat, int n_concat)

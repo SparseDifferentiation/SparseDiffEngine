@@ -620,6 +620,160 @@ const char *test_vectorize_problem_constraints(void)
     return 0;
 }
 
+/* the constraints a loop appends two at a time, cos(x_i) then sin(x_i): both
+   kinds merge, and one index puts the rows back in the caller's order */
+const char *test_vectorize_interleaved_constraints(void)
+{
+    int n = 9;
+    double u[9], w[18];
+    vt_fill_u(u, n);
+    expr *x = new_variable(n, 1, 0, n);
+    expr *cons[18];
+    for (int i = 0; i < n; i++)
+    {
+        cons[2 * i] = new_cos(vt_idx(x, i));
+        cons[2 * i + 1] = new_sin(vt_idx(x, i));
+        expr_retain(cons[2 * i]);
+        expr_retain(cons[2 * i + 1]);
+        w[2 * i] = 1.0 + 0.1 * i;
+        w[2 * i + 1] = 2.0 - 0.1 * i;
+    }
+    mu_assert("one root", vectorize_exprs(NULL, 0, cons, 2 * n) == 1);
+    expr *root = cons[0];
+    mu_assert("an index over an hstack of two pieces",
+              root->type == ATOM_INDEX && root->size == 2 * n &&
+                  root->left->type == ATOM_HSTACK &&
+                  ((hstack_expr *) root->left)->n_args == 2);
+    root->forward(root, u);
+    for (int i = 0; i < n; i++)
+    {
+        mu_assert("rows in the caller's order",
+                  fabs(root->value[2 * i] - cos(u[i])) < 1e-12 &&
+                      fabs(root->value[2 * i + 1] - sin(u[i])) < 1e-12);
+    }
+    mu_assert("jacobian", check_jacobian_num(root, u, NUMERICAL_DIFF_DEFAULT_H));
+    mu_assert("hessian", check_wsum_hess(root, u, w, NUMERICAL_DIFF_DEFAULT_H));
+    free_expr(root);
+    return 0;
+}
+
+/* all cos(x_i), then all sin(x_i): the rows do not move, so no index is added */
+const char *test_vectorize_constraints_in_order(void)
+{
+    int n = 9;
+    expr *x = new_variable(n, 1, 0, n);
+    expr *cons[18];
+    for (int i = 0; i < n; i++)
+    {
+        cons[i] = new_cos(vt_idx(x, i));
+        cons[n + i] = new_sin(vt_idx(x, i));
+        expr_retain(cons[i]);
+        expr_retain(cons[n + i]);
+    }
+    mu_assert("two roots", vectorize_exprs(NULL, 0, cons, 2 * n) == 2);
+    mu_assert("cos(x) and sin(x), no index",
+              cons[0]->size == n && cons[1]->size == n &&
+                  cons[0]->type != ATOM_INDEX && cons[1]->type != ATOM_INDEX);
+    free_expr(cons[0]);
+    free_expr(cons[1]);
+    return 0;
+}
+
+/* cos(x_i) interleaved with quad forms, which no rule merges: the cos rows
+   become one piece, the quad forms stay, and the rows keep their order */
+const char *test_vectorize_interleaved_one_group_fails(void)
+{
+    int n = 9;
+    double u[10];
+    vt_fill_u(u, n + 1);
+    double Q[4] = {2.0, 0.5, 0.5, 1.0};
+    expr *x = new_variable(n + 1, 1, 0, n + 1);
+    expr *cons[18];
+    for (int i = 0; i < n; i++)
+    {
+        int idx[2] = {i, i + 1};
+        cons[2 * i] = new_cos(vt_idx(x, i));
+        cons[2 * i + 1] =
+            new_quad_form_dense(new_index(x, 2, 1, idx, 2), 2, Q, NULL);
+        expr_retain(cons[2 * i]);
+        expr_retain(cons[2 * i + 1]);
+    }
+    mu_assert("one root", vectorize_exprs(NULL, 0, cons, 2 * n) == 1);
+    expr *root = cons[0];
+    mu_assert("an index over the cos piece and the n quad forms",
+              root->type == ATOM_INDEX && root->left->type == ATOM_HSTACK &&
+                  ((hstack_expr *) root->left)->n_args == n + 1);
+    root->forward(root, u);
+    for (int i = 0; i < n; i++)
+    {
+        double a = u[i], b = u[i + 1];
+        double quad = 2.0 * a * a + a * b + b * b;
+        mu_assert("rows in the caller's order",
+                  fabs(root->value[2 * i] - cos(a)) < 1e-12 &&
+                      fabs(root->value[2 * i + 1] - quad) < 1e-12);
+    }
+    mu_assert("jacobian", check_jacobian_num(root, u, NUMERICAL_DIFF_DEFAULT_H));
+    free_expr(root);
+    return 0;
+}
+
+/* cos(x_i) and sin(x_i) interleaved, with the vector constraint exp(x) in the
+   middle of the list */
+static void vt_interleaved_rows(expr *x, int n, expr **cons)
+{
+    int half = n / 2, at = 0;
+    for (int i = 0; i < n; i++)
+    {
+        if (i == half)
+        {
+            cons[at++] = new_exp(x);
+        }
+        cons[at++] = new_cos(vt_idx(x, i));
+        cons[at++] = new_sin(vt_idx(x, i));
+    }
+}
+
+/* problem level: the rows of the constraints and of the Jacobian are where
+   they are without the pass */
+const char *test_vectorize_problem_interleaved_rows(void)
+{
+    int n = 9, m = 3 * 9;
+    double u[9];
+    vt_fill_u(u, n);
+    expr *x = new_variable(n, 1, 0, n);
+    expr *obj = new_sum(new_exp(x), -1);
+    expr_retain(obj); /* shared by the two problems */
+    expr *cons[19];
+
+    vt_interleaved_rows(x, n, cons);
+    problem *prob = new_problem(obj, cons, 2 * n + 1, false, true);
+    mu_assert("one constraint", prob->n_constraints == 1);
+    mu_assert("total size unchanged", prob->total_constraint_size == m);
+    problem_init_derivatives(prob);
+    problem_constraint_forward(prob, u);
+    problem_jacobian(prob);
+
+    vt_interleaved_rows(x, n, cons);
+    problem *ref = new_problem(obj, cons, 2 * n + 1, false, false);
+    problem_init_derivatives(ref);
+    problem_constraint_forward(ref, u);
+    problem_jacobian(ref);
+
+    mu_assert("constraint values",
+              cmp_double_array(prob->constraint_values, ref->constraint_values, m));
+    mu_assert("jacobian nnz", prob->jacobian->nnz == ref->jacobian->nnz);
+    mu_assert("jacobian rows",
+              cmp_int_array(prob->jacobian->p, ref->jacobian->p, m + 1));
+    mu_assert("jacobian cols", cmp_int_array(prob->jacobian->i, ref->jacobian->i,
+                                             ref->jacobian->nnz));
+    mu_assert("jacobian vals", cmp_double_array(prob->jacobian->x, ref->jacobian->x,
+                                                ref->jacobian->nnz));
+    free_problem(prob);
+    free_problem(ref);
+    free_expr(obj);
+    return 0;
+}
+
 /* sum of squares of the entries of ten 3-vectors: too few entries per array
    for a group each, so they are one group over the concatenated arrays */
 const char *test_vectorize_many_small_arrays(void)
@@ -788,7 +942,7 @@ const char *test_vectorize_partial_sums(void)
     return 0;
 }
 
-/* constraints S_j = sum_i cos(x[8j+i]) that are also the terms of the
+/* constraints S_j = sum_i cos(x[8j+i]), j < 7, that are also terms of the
    objective 0.5 * (S_0 + ... + S_7): every S_j is replaced, and so is the
    objective's chain that was rewired to the replacements. The new constraints
    must survive the release of the old chain. */
@@ -811,14 +965,14 @@ const char *test_vectorize_roots_under_a_replaced_node(void)
     {
         cons[j] = S[j];
     }
-    cons[4] = new_exp(vt_idx(x, 0)); /* keeps the S_j from merging */
-    for (int j = 4; j < m; j++)
+    cons[4] = new_exp(vt_idx(x, 0));
+    for (int j = 4; j < m - 1; j++) /* not S_7: eight of them would merge */
     {
         cons[j + 1] = S[j];
     }
     expr *obj = new_scalar_mult(vt_cst(0.5, n), vt_chain(S, m));
-    problem *prob = new_problem(obj, cons, m + 1, false, true);
-    mu_assert("nine constraints", prob->n_constraints == m + 1);
+    problem *prob = new_problem(obj, cons, m, false, true);
+    mu_assert("eight constraints", prob->n_constraints == m);
     problem_init_derivatives(prob);
     problem_constraint_forward(prob, u);
     double total = 0.0;
@@ -829,9 +983,13 @@ const char *test_vectorize_roots_under_a_replaced_node(void)
         {
             sj += cos(u[m * j + i]);
         }
+        total += sj;
+        if (j == m - 1)
+        {
+            break; /* S_7 is not a constraint */
+        }
         mu_assert("constraint value",
                   fabs(prob->constraint_values[j < 4 ? j : j + 1] - sj) < 1e-12);
-        total += sj;
     }
     mu_assert("objective value",
               fabs(problem_objective_forward(prob, u) - 0.5 * total) < 1e-12);
