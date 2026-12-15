@@ -39,6 +39,11 @@ typedef struct
     int nnz_hessian;
     int n_vars;
     int total_constraint_size;
+    /* Size of the expression graph under the objective and the constraints,
+       before and after the vectorization pass. Both are 0 if new_problem was
+       called with vectorize off: the graph is then not counted. */
+    int n_nodes;
+    int n_nodes_vectorized;
     size_t memory_bytes;
 } Diff_engine_stats;
 

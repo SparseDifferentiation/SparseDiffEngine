@@ -409,3 +409,11 @@ expr *vectorize_expr(expr *root)
     vectorize_exprs(&root, 1, NULL, 0);
     return root;
 }
+
+int count_nodes(expr **roots, int n_roots)
+{
+    Graph *graph = new_graph(roots, n_roots);
+    int n = graph_n_nodes(graph);
+    free_graph(graph);
+    return n;
+}

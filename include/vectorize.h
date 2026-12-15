@@ -85,4 +85,8 @@ int vectorize_exprs(expr **separate, int n_separate, expr **concat, int n_concat
 /* One root:  root = vectorize_expr(root); */
 expr *vectorize_expr(expr *root);
 
+/* Returns the number of distinct nodes in the DAG under the roots. A node
+   that is shared, or a root that is passed twice, counts once. */
+int count_nodes(expr **roots, int n_roots);
+
 #endif /* VECTORIZE_H */

@@ -1209,6 +1209,8 @@ const char *test_vectorize_off(void)
     problem *off = new_problem(obj, cons, n, false, false);
     mu_assert("off: objective kept", off->objective == obj);
     mu_assert("off: no pass time", off->stats.time_vectorize == 0.0);
+    mu_assert("off: nodes not counted",
+              off->stats.n_nodes == 0 && off->stats.n_nodes_vectorized == 0);
     mu_assert("off: constraints kept", off->n_constraints == n);
     for (int i = 0; i < n; i++)
     {
@@ -1220,11 +1222,41 @@ const char *test_vectorize_off(void)
     mu_assert("on: pass time", on->stats.time_vectorize > 0.0);
     mu_assert("on: one vector constraint",
               on->n_constraints == 1 && on->total_constraint_size == n);
+    /* x, an index and a cos per term with n - 1 adds between them, and an
+       index and an exp per constraint */
+    mu_assert("on: nodes before", on->stats.n_nodes == 1 + (3 * n - 1) + 2 * n);
+    mu_assert("on: fewer nodes after",
+              on->stats.n_nodes_vectorized > 0 &&
+                  on->stats.n_nodes_vectorized < on->stats.n_nodes);
 
     free_problem(off);
     free_problem(on);
     free(terms);
     free(cons);
+    return 0;
+}
+
+/* count_nodes counts a shared node, and a root passed twice, once */
+const char *test_vectorize_count_nodes(void)
+{
+    expr *x = new_variable(4, 1, 0, 4);
+    expr *c = new_cos(x);
+    expr *root = new_add(c, c); /* x, cos, add */
+    expr *other = new_exp(x);   /* shares x */
+    expr_retain(root);
+    expr_retain(other);
+    expr *roots[3] = {root, other, root};
+    mu_assert("one root", count_nodes(roots, 1) == 3);
+    mu_assert("shared leaf, repeated root", count_nodes(roots, 3) == 4);
+    mu_assert("no roots", count_nodes(roots, 0) == 0);
+
+    /* a problem whose graph the pass leaves alone: the same count twice */
+    problem *prob = new_problem(new_sum(root, -1), &other, 1, false, true);
+    mu_assert("nothing merged",
+              prob->stats.n_nodes == 5 && prob->stats.n_nodes_vectorized == 5);
+    free_problem(prob);
+    free_expr(root);
+    free_expr(other);
     return 0;
 }
 

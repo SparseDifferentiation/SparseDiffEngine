@@ -47,15 +47,36 @@ static inline void store_roots(problem *prob, expr *objective, expr **constraint
     }
 }
 
-/* Runs the vectorization pass on the stored roots and records its time. */
+/* Number of distinct nodes under the stored objective and constraints. */
+static inline int count_stored_nodes(const problem *prob)
+{
+    int n_roots = prob->n_constraints + 1;
+    expr **roots = (expr **) sp_malloc((size_t) n_roots * sizeof(expr *));
+    roots[0] = prob->objective;
+    if (prob->n_constraints > 0)
+    {
+        memcpy(roots + 1, prob->constraints,
+               (size_t) prob->n_constraints * sizeof(expr *));
+    }
+    int n = count_nodes(roots, n_roots);
+    sp_free(roots);
+    return n;
+}
+
+/* Runs the vectorization pass on the stored roots and records its time and the
+   size of the graph before and after it. */
 static inline void vectorize_stored_roots(problem *prob)
 {
+    prob->stats.n_nodes = count_stored_nodes(prob);
+
     Timer timer;
     clock_gettime(CLOCK_MONOTONIC, &timer.start);
     prob->n_constraints =
         vectorize_exprs(&prob->objective, 1, prob->constraints, prob->n_constraints);
     clock_gettime(CLOCK_MONOTONIC, &timer.end);
     prob->stats.time_vectorize = GET_ELAPSED_SECONDS(timer);
+
+    prob->stats.n_nodes_vectorized = count_stored_nodes(prob);
 }
 
 /* Store the objective and constraints in the problem, which holds one
@@ -260,6 +281,12 @@ static inline void print_end_message(const Diff_engine_stats *stats)
     printf("  Affine constraints (nnz):               %d\n", stats->nnz_affine);
     printf("  Jacobian nonlinear constraints (nnz):   %d\n", stats->nnz_nonlinear);
     printf("  Lagrange Hessian (nnz):                 %d\n", stats->nnz_hessian);
+    if (stats->n_nodes > 0)
+    {
+        printf("  Expression nodes:                       %d\n", stats->n_nodes);
+        printf("  Expression nodes after vectorization:   %d\n",
+               stats->n_nodes_vectorized);
+    }
 #ifdef SP_TRACK_MEMORY
     char mem_buf[64];
     format_memory(stats->memory_bytes, mem_buf, sizeof(mem_buf));
