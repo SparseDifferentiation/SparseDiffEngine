@@ -47,13 +47,15 @@ static inline void store_roots(problem *prob, expr *objective, expr **constraint
     }
 }
 
-/* Runs the vectorization pass on the stored roots and records its time. */
+/* Runs the vectorization pass on the stored roots and records its time and
+   how much it merged. */
 static inline void vectorize_stored_roots(problem *prob)
 {
     Timer timer;
     clock_gettime(CLOCK_MONOTONIC, &timer.start);
     prob->n_constraints =
-        vectorize_exprs(&prob->objective, 1, prob->constraints, prob->n_constraints);
+        vectorize_exprs(&prob->objective, 1, prob->constraints, prob->n_constraints,
+                        &prob->stats.n_merged);
     clock_gettime(CLOCK_MONOTONIC, &timer.end);
     prob->stats.time_vectorize = GET_ELAPSED_SECONDS(timer);
 }
@@ -260,6 +262,7 @@ static inline void print_end_message(const Diff_engine_stats *stats)
     printf("  Affine constraints (nnz):               %d\n", stats->nnz_affine);
     printf("  Jacobian nonlinear constraints (nnz):   %d\n", stats->nnz_nonlinear);
     printf("  Lagrange Hessian (nnz):                 %d\n", stats->nnz_hessian);
+    printf("  Expressions merged by vectorization:    %d\n", stats->n_merged);
 #ifdef SP_TRACK_MEMORY
     char mem_buf[64];
     format_memory(stats->memory_bytes, mem_buf, sizeof(mem_buf));

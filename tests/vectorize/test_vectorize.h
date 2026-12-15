@@ -513,7 +513,7 @@ const char *test_vectorize_shared_chain_two_roots(void)
     expr *out[2] = {roots[0], roots[1]};
     expr_retain(roots[0]);
     expr_retain(roots[1]);
-    mu_assert("two roots", vectorize_exprs(out, 2, NULL, 0) == 0);
+    mu_assert("two roots", vectorize_exprs(out, 2, NULL, 0, NULL) == 0);
     mu_assert("objective kept, rewired", out[0] == roots[0]);
     mu_assert("constraint kept, rewired", out[1] == roots[1]);
     expr *sum_node = roots[1]->left;
@@ -638,7 +638,9 @@ const char *test_vectorize_interleaved_constraints(void)
         w[2 * i] = 1.0 + 0.1 * i;
         w[2 * i + 1] = 2.0 - 0.1 * i;
     }
-    mu_assert("one root", vectorize_exprs(NULL, 0, cons, 2 * n) == 1);
+    int n_merged;
+    mu_assert("one root", vectorize_exprs(NULL, 0, cons, 2 * n, &n_merged) == 1);
+    mu_assert("every constraint was merged", n_merged == 2 * n);
     expr *root = cons[0];
     mu_assert("an index over an hstack of two pieces",
               root->type == ATOM_INDEX && root->size == 2 * n &&
@@ -670,7 +672,7 @@ const char *test_vectorize_constraints_in_order(void)
         expr_retain(cons[i]);
         expr_retain(cons[n + i]);
     }
-    mu_assert("two roots", vectorize_exprs(NULL, 0, cons, 2 * n) == 2);
+    mu_assert("two roots", vectorize_exprs(NULL, 0, cons, 2 * n, NULL) == 2);
     mu_assert("cos(x) and sin(x), no index",
               cons[0]->size == n && cons[1]->size == n &&
                   cons[0]->type != ATOM_INDEX && cons[1]->type != ATOM_INDEX);
@@ -698,7 +700,7 @@ const char *test_vectorize_interleaved_one_group_fails(void)
         expr_retain(cons[2 * i]);
         expr_retain(cons[2 * i + 1]);
     }
-    mu_assert("one root", vectorize_exprs(NULL, 0, cons, 2 * n) == 1);
+    mu_assert("one root", vectorize_exprs(NULL, 0, cons, 2 * n, NULL) == 1);
     expr *root = cons[0];
     mu_assert("an index over the cos piece and the n quad forms",
               root->type == ATOM_INDEX && root->left->type == ATOM_HSTACK &&
@@ -1023,7 +1025,7 @@ const char *test_vectorize_two_concats_one_leader(void)
     expr *out[2] = {roots[0], roots[1]};
     expr_retain(roots[0]);
     expr_retain(roots[1]);
-    mu_assert("two roots", vectorize_exprs(out, 2, NULL, 0) == 0);
+    mu_assert("two roots", vectorize_exprs(out, 2, NULL, 0, NULL) == 0);
     mu_assert("both vectorized",
               out[0]->left->type == ATOM_SUM && out[1]->left->type == ATOM_SUM);
     free_expr(out[0]); /* the old roots were released by the pass */
@@ -1103,6 +1105,9 @@ const char *test_vectorize_min_group(void)
     mu_assert("pair of vector terms: operands kept",
               root->left == py && root->right == pz && py->left == y &&
                   pz->left == z);
+    int n_merged = -1;
+    vectorize_exprs(&root, 1, NULL, 0, &n_merged);
+    mu_assert("pair of vector terms: nothing merged", n_merged == 0);
     free_expr(root);
     return 0;
 }
@@ -1209,6 +1214,7 @@ const char *test_vectorize_off(void)
     problem *off = new_problem(obj, cons, n, false, false);
     mu_assert("off: objective kept", off->objective == obj);
     mu_assert("off: no pass time", off->stats.time_vectorize == 0.0);
+    mu_assert("off: nothing merged", off->stats.n_merged == 0);
     mu_assert("off: constraints kept", off->n_constraints == n);
     for (int i = 0; i < n; i++)
     {
@@ -1220,6 +1226,8 @@ const char *test_vectorize_off(void)
     mu_assert("on: pass time", on->stats.time_vectorize > 0.0);
     mu_assert("on: one vector constraint",
               on->n_constraints == 1 && on->total_constraint_size == n);
+    /* the n terms of the objective and the n constraints */
+    mu_assert("on: merged", on->stats.n_merged == 2 * n);
 
     free_problem(off);
     free_problem(on);
