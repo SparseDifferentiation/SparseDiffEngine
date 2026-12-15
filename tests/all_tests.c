@@ -523,6 +523,10 @@ int main(void)
     mu_run_test(test_vectorize_doubling_dag, tests_run);
     mu_run_test(test_vectorize_shared_chain_two_roots, tests_run);
     mu_run_test(test_vectorize_problem_constraints, tests_run);
+    mu_run_test(test_vectorize_interleaved_constraints, tests_run);
+    mu_run_test(test_vectorize_constraints_in_order, tests_run);
+    mu_run_test(test_vectorize_interleaved_one_group_fails, tests_run);
+    mu_run_test(test_vectorize_problem_interleaved_rows, tests_run);
     mu_run_test(test_vectorize_many_small_arrays, tests_run);
     mu_run_test(test_vectorize_loop_invariant, tests_run);
     mu_run_test(test_vectorize_shared_subexpression, tests_run);

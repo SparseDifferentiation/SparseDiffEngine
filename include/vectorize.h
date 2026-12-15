@@ -69,9 +69,12 @@
 /* Vectorizes the DAG under the roots and replaces each root by its
    equivalent. There are two lists of roots. Each root in 'separate' is
    replaced on its own (a problem's objective). The roots in 'concat' are a
-   concatenation (a problem's constraints): runs of isomorphic ones are
-   merged, and the new roots are written to the front of 'concat'. Returns the
-   new number of roots in 'concat'. Either list can be empty.
+   concatenation (a problem's constraints): isomorphic ones are merged,
+   wherever they are in the list, and the new roots are written to the front
+   of 'concat'. Their concatenation has the same rows in the same order as
+   before; if a merge moves rows, 'concat' gets a single root that puts them
+   back. Returns the new number of roots in 'concat'. Either list can be
+   empty.
 
    The pass takes over the caller's references: the caller must own one
    reference for each root it passes in (two for a node passed twice), and
