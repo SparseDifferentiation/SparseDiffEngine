@@ -541,7 +541,6 @@ int main(void)
     mu_run_test(test_vectorize_few_entries_of_large_arrays, tests_run);
     mu_run_test(test_vectorize_group_order, tests_run);
     mu_run_test(test_vectorize_off, tests_run);
-    mu_run_test(test_vectorize_count_nodes, tests_run);
 #endif /* PROFILE_ONLY */
 
 #ifdef PROFILE_ONLY

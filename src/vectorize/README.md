@@ -92,7 +92,3 @@ children of a node whether it is an hstack or not.
 
 The graph record, the partition and the concatenator do not know about each
 other.
-
-`rewrite.c` also has `count_nodes`, the size of a graph as the graph record
-counts it. `new_problem` stores it in the problem's stats before and after the
-pass (`n_nodes`, `n_nodes_vectorized`), so a caller can tell what the pass did.

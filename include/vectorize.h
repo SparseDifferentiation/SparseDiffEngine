@@ -79,14 +79,15 @@
    The pass takes over the caller's references: the caller must own one
    reference for each root it passes in (two for a node passed twice), and
    owns one for each root returned. A root the pass replaced or merged away
-   is released, so the caller must not use the old pointers afterwards. */
-int vectorize_exprs(expr **separate, int n_separate, expr **concat, int n_concat);
+   is released, so the caller must not use the old pointers afterwards.
+
+   If 'n_merged' is not NULL, it gets the number of items the pass merged: the
+   terms of sums, args of hstacks and roots in 'concat' that became part of a
+   merged expression. It is 0 if the pass changed nothing. */
+int vectorize_exprs(expr **separate, int n_separate, expr **concat, int n_concat,
+                    int *n_merged);
 
 /* One root:  root = vectorize_expr(root); */
 expr *vectorize_expr(expr *root);
-
-/* Returns the number of distinct nodes in the DAG under the roots. A node
-   that is shared, or a root that is passed twice, counts once. */
-int count_nodes(expr **roots, int n_roots);
 
 #endif /* VECTORIZE_H */

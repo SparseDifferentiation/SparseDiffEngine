@@ -34,6 +34,7 @@ typedef struct
     Concatenator *concat;
     expr **replacement; /* by id; set once, at the node's turn; holds one
                            reference to each entry */
+    int n_merged;       /* items in the groups merged so far */
 } Rewriter;
 
 /* Returns one node for k items, or NULL to leave the items as they are. */
@@ -102,6 +103,7 @@ static bool merge_groups(Rewriter *rw, const Partition *partition, Merge_fn merg
         {
             pieces[n_out++] = z;
             merged = true;
+            rw->n_merged += k;
             continue;
         }
         for (int i = 0; i < k; i++)
@@ -350,7 +352,8 @@ static int rewrite_roots(Rewriter *rw, expr **separate, int n_separate,
     return n_out;
 }
 
-int vectorize_exprs(expr **separate, int n_separate, expr **concat, int n_concat)
+int vectorize_exprs(expr **separate, int n_separate, expr **concat, int n_concat,
+                    int *n_merged)
 {
     /* the graph takes one list of roots */
     int n_roots = n_separate + n_concat;
@@ -370,6 +373,7 @@ int vectorize_exprs(expr **separate, int n_separate, expr **concat, int n_concat
     rw.graph = graph;
     rw.concat = new_concatenator();
     rw.replacement = (expr **) sp_calloc((size_t) n + 1, sizeof(expr *));
+    rw.n_merged = 0;
 
     /* children before parents */
     for (int id = 1; id <= n; id++)
@@ -377,6 +381,10 @@ int vectorize_exprs(expr **separate, int n_separate, expr **concat, int n_concat
         rewrite_node(&rw, id);
     }
     int n_out = rewrite_roots(&rw, separate, n_separate, concat, n_concat);
+    if (n_merged != NULL)
+    {
+        *n_merged = rw.n_merged;
+    }
 
     /* the caller's references move from the roots it passed in to the roots
        it gets back */
@@ -406,14 +414,6 @@ int vectorize_exprs(expr **separate, int n_separate, expr **concat, int n_concat
 
 expr *vectorize_expr(expr *root)
 {
-    vectorize_exprs(&root, 1, NULL, 0);
+    vectorize_exprs(&root, 1, NULL, 0, NULL);
     return root;
-}
-
-int count_nodes(expr **roots, int n_roots)
-{
-    Graph *graph = new_graph(roots, n_roots);
-    int n = graph_n_nodes(graph);
-    free_graph(graph);
-    return n;
 }
