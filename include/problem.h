@@ -39,8 +39,11 @@ typedef struct
     int nnz_hessian;
     int n_vars;
     int total_constraint_size;
-    int n_merged; /* items the vectorization pass merged (vectorize.h); 0 if it
-                     merged nothing or did not run */
+    /* Number of expressions the vectorization pass merged into array
+       operations: terms of sums, args of hstacks and constraints. 0 if the
+       pass found nothing to merge or new_problem was called with vectorize
+       off. */
+    int n_merged;
     size_t memory_bytes;
 } Diff_engine_stats;
 
