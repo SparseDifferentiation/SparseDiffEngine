@@ -81,9 +81,9 @@
    owns one for each root returned. A root the pass replaced or merged away
    is released, so the caller must not use the old pointers afterwards.
 
-   If 'n_merged' is not NULL, it gets the number of items the pass merged: the
-   terms of sums, args of hstacks and roots in 'concat' that became part of a
-   merged expression. It is 0 if the pass changed nothing. */
+   If 'n_merged' is not NULL, it gets the number of expressions the pass
+   merged into array operations: terms of sums, args of hstacks and roots in
+   'concat'. It is 0 if the pass found nothing to merge. */
 int vectorize_exprs(expr **separate, int n_separate, expr **concat, int n_concat,
                     int *n_merged);
 
